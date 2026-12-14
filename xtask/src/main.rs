@@ -7,9 +7,13 @@
 //! 2. runs every example and checks its `// expect...` header,
 //! 3. compiles every file in `snippets/` with rustc and checks that it fails
 //!    (or warns) the way its header says,
-//! 4. runs `cargo test --features solutions` for the crate.
+//! 4. runs `cargo test --features solutions` for the crate,
+//! 5. checks that every Rust block in the lesson's `primer.md` matches the
+//!    example or snippet its `▶` line names (see `sync.rs`).
 //!
 //! `cargo xtask list` prints the lesson crates in course order.
+//!
+//! `cargo xtask book` builds the PDF books (see `book.rs` and `book/README.md`).
 //!
 //! Example expectations (comments anywhere in the example file):
 //! - nothing: the example must exit with status 0
@@ -23,6 +27,9 @@
 //! - `// expect-error: E0382`: rustc must fail and report that error code
 //! - `// expect-error`: rustc must fail (for errors without a code)
 //! - `// expect-warning: <text>`: must compile, with a warning containing `<text>`
+
+mod book;
+mod sync;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -306,6 +313,15 @@ fn check_lesson(dir: &Path, r: &mut Report, run_tests: bool) {
     for sn in rs_files(&dir.join("snippets")) {
         check_snippet(&pkg, &sn, r);
     }
+    if dir.join("primer.md").exists() {
+        let problems = sync::primer_problems(dir);
+        if problems.is_empty() {
+            r.pass();
+        }
+        for p in problems {
+            r.fail(format!("{pkg} {p}"));
+        }
+    }
     if run_tests {
         let t = cargo(&["test", "-q", "-p", &pkg, "--features", "solutions"]);
         if t.status.success() {
@@ -363,9 +379,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Some("book") => book::run(&root(), &lessons(), &args[1..]),
         _ => {
             eprintln!(
-                "usage: cargo xtask check [--no-tests] [LESSON_DIR...]\n       cargo xtask list"
+                "usage: cargo xtask check [--no-tests] [LESSON_DIR...]\n       cargo xtask list\n       cargo xtask book [--no-pdf] [--verbose] [LESSON_DIR...]"
             );
             ExitCode::from(2)
         }

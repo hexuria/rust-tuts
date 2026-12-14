@@ -4,6 +4,8 @@ A three-part Rust course, from first bindings to idiomatic design patterns, wher
 
 Everything is checked in CI on Rust 1.97.0, edition 2024.
 
+**Free PDF books.** The course is also built into PDFs: one per lesson, one per part, and the complete book (about 1,450 pages), each lesson opening with a primer on the concepts behind it. Download them from the latest successful [CI run](https://github.com/hexuria/rust-tuts/actions/workflows/ci.yml) (artifact `rust-tuts-pdfs`), or build them yourself with `cargo xtask book`. See [book/README.md](book/README.md).
+
 ## Quick start
 
 ```sh
@@ -23,6 +25,7 @@ cargo test -p basics-01-variables
 
 ```text
 course/01-basics/01-variables/
+├── primer.md          read first: the big picture, mental models, what the exercises assume
 ├── README.md          the lesson: explanations, quizzes (answers folded), exercises, cheat sheet
 ├── examples/          every runnable code block, named by section: cargo run -p <pkg> --example <name>
 ├── snippets/          every code block that must NOT compile, with the error it must produce
@@ -31,7 +34,7 @@ course/01-basics/01-variables/
 └── tests/             tests for the exercises: cargo test -p <pkg>
 ```
 
-1. Read the `README.md` top to bottom. Under each code block a ▶ line names the file behind it.
+1. Read `primer.md` for the concepts behind the lesson, then the `README.md` top to bottom. Under each code block a ▶ line names the file behind it.
 2. Run the examples as you go and change them. Try predicting the output first.
 3. For a quiz, decide on your answer before opening **Answer**.
 4. Do the exercises in `src/exercises.rs` and run `cargo test -p <pkg>` until it passes. Use the hints in the README. Compare with `src/solutions.rs` afterwards; `cargo test -p <pkg> --features solutions` runs the same tests against the reference solutions.
@@ -112,6 +115,8 @@ Newtype, builder, typestate, RAII, strategy, state machines, command, observer, 
 | Validate one lesson (examples, snippets, solutions) | `cargo xtask check course/<part>/<lesson>` |
 | Validate the whole course (what CI runs) | `cargo xtask check` |
 | See a snippet's real compiler error | `rustc --edition 2024 course/<part>/<lesson>/snippets/<name>.rs` |
+| Build the PDF books (needs Typst 0.15) | `cargo xtask book` |
+| Build one lesson's PDF | `cargo xtask book course/<part>/<lesson>` |
 
 The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; everything else uses only the standard library. The Cargo features lesson has its own extra features and a `build.rs`, and the no_std lesson's library is itself `#![no_std]`. The unsafe/FFI lesson has two C interop demos in `course/02-advanced/09-unsafe-ffi/c/` (`sh course/02-advanced/09-unsafe-ffi/c/run.sh`, needs a C compiler).
 
@@ -122,8 +127,9 @@ The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; eve
 - builds the package, its examples and tests with the reference solutions;
 - runs every example and checks it exits cleanly, or panics or exits with the code it declares, and compares its stdout with the `// expect-stdout:` block when it has one;
 - compiles every snippet with rustc and checks it fails with the declared error code (or warns with the declared text);
-- runs the package's tests against the reference solutions.
+- runs the package's tests against the reference solutions;
+- checks that every Rust block in the lesson's `primer.md` is identical to the example or snippet its ▶ line names.
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also checks that the exercise stubs compile, runs clippy with warnings denied on the lesson libraries and tests, and runs the C interop demos.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also checks that the exercise stubs compile, runs clippy with warnings denied on the lesson libraries and tests, runs the C interop demos, and builds the PDF books.
 
 To set up a machine or an AI agent to validate (and improve) the course, follow [SETUP.md](SETUP.md). To add or change a lesson, see [CONTRIBUTING.md](CONTRIBUTING.md).

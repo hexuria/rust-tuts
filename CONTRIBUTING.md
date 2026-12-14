@@ -7,9 +7,11 @@ The rule that keeps this course honest: **every Rust code block in a lesson READ
 ```text
 Cargo.toml                       workspace: members are course/*/[0-9]* plus the macros derive crate and xtask
 rust-toolchain.toml              pins Rust 1.97.0 (edition 2024 everywhere)
-xtask/                           the checker: cargo xtask check | list
+xtask/                           the checker and book builder: cargo xtask check | list | book
+book/                            PDF template, front matter and the primer guide (see book/README.md)
 course/<part>/README.md          the part overview page, backed by course/<part>/00-overview/
 course/<part>/<NN-lesson>/       one Cargo package per lesson
+    primer.md                    the concepts behind the lesson (first part of its PDF chapter)
     README.md                    lesson text
     Cargo.toml                   package <part>-<NN-lesson>, feature `solutions`
     src/lib.rs                   exposes `exercises` (stubs), or `solutions.rs` under the feature
@@ -34,12 +36,31 @@ Quote compiler messages only from real `rustc --edition 2024` output on the pinn
 
 Each deep dive has graded exercises. A stub in `src/exercises.rs` must compile and panic with `todo!()`; the tests in `tests/exercises.rs` must fail on the stubs and pass with `--features solutions`. Keep the README's hints, and keep its solution blocks identical to `src/solutions.rs`. Format `src/` and `tests/` with `rustfmt --edition 2024`; do not format `examples/` or `snippets/`, because they mirror the README text.
 
+## Primers
+
+Each deep dive's `primer.md` teaches what the lesson and its exercises take for granted. [book/PRIMER_GUIDE.md](book/PRIMER_GUIDE.md) has the outline and the rules. Primer code follows the same rule as lesson code, more strictly: every `rust` block is backed by `examples/pNN_<what>.rs` or `snippets/pNN_<what>.rs`, and `cargo xtask check` fails if the block and the file differ.
+
+## Updating the PDF books
+
+The PDFs are generated, never edited. Change the source and rebuild:
+
+| To change | Edit | Then |
+|---|---|---|
+| Lesson text, quizzes, hints | the lesson's `README.md` | `cargo xtask book course/<part>/<lesson>` to preview one lesson |
+| Concepts and background | the lesson's `primer.md` (and its `p*.rs` files) | `cargo xtask check course/<part>/<lesson>`, then rebuild |
+| Exercises or solutions | `src/exercises.rs`, `src/solutions.rs` | nothing else: the books read these files at build time |
+| Preface, license page | `book/front/*.md` | rebuild |
+| Look of every PDF | `book/template/book.typ` | rebuild |
+
+`cargo xtask book` writes everything to `target/book/pdf/`, and CI builds the same PDFs on every push to `main`. Details, including how to install Typst, are in [book/README.md](book/README.md).
+
 ## Before you open a pull request
 
 ```sh
 cargo xtask check course/<part>/<lesson>     # 0 failed
 cargo test -p <pkg> --no-run                  # stubs compile
 cargo clippy -p <pkg> --lib --tests --features solutions -- -D warnings
+cargo xtask book course/<part>/<lesson>       # the lesson's PDF still builds
 ```
 
 CI runs the same checks on the whole course. Write in plain, direct English.

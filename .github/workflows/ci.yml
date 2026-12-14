@@ -26,3 +26,32 @@ jobs:
         run: cargo clippy --workspace --lib --tests --all-features -- -D warnings
       - name: C interop demos of the unsafe/FFI lesson
         run: sh course/02-advanced/09-unsafe-ffi/c/run.sh
+
+  book:
+    name: Build the PDF books
+    runs-on: ubuntu-latest
+    env:
+      TYPST_VERSION: "0.15.1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Typst's release binary; if the download fails, build the same version from crates.io.
+      - name: Install Typst
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          url="https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+          if curl -fsSL "$url" | tar -xJ -C "$RUNNER_TEMP"; then
+            mv "$RUNNER_TEMP/typst-x86_64-unknown-linux-musl/typst" "$HOME/.local/bin/typst"
+          else
+            cargo install typst-cli --version "${TYPST_VERSION}" --locked --root "$HOME/.local"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build every PDF (lessons, parts, complete book)
+        run: typst --version && cargo xtask book
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-tuts-pdfs
+          path: target/book/pdf/
+          retention-days: 90

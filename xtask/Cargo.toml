@@ -5,3 +5,4 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
