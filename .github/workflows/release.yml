@@ -1,0 +1,58 @@
+name: Release
+
+# Pushing a tag such as v1.0.0 builds every PDF from that commit and publishes
+# them on the GitHub Releases page. The release notes come from
+# book/releases/<tag>.md when that file exists.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish the PDF books
+    runs-on: ubuntu-latest
+    env:
+      TYPST_VERSION: "0.15.1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      # Typst's release binary; if the download fails, build the same version from crates.io.
+      - name: Install Typst
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          url="https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+          if curl -fsSL "$url" | tar -xJ -C "$RUNNER_TEMP"; then
+            mv "$RUNNER_TEMP/typst-x86_64-unknown-linux-musl/typst" "$HOME/.local/bin/typst"
+          else
+            cargo install typst-cli --version "${TYPST_VERSION}" --locked --root "$HOME/.local"
+          fi
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build every PDF
+        run: typst --version && cargo xtask book
+      - name: Collect the release files
+        run: sh book/release-assets.sh
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          src="book/releases/${TAG}.md"
+          notes="$RUNNER_TEMP/notes.md"
+          title="Rust, Validated ${TAG}"
+          if [ -f "$src" ]; then
+            # The file's first line is "# <release title>"; the rest is the notes.
+            title=$(sed -n '1s/^# //p' "$src")
+            tail -n +2 "$src" > "$notes"
+          else
+            echo "PDF books built from commit ${GITHUB_SHA}." > "$notes"
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" target/book/release/* --clobber
+          else
+            gh release create "$TAG" target/book/release/* --title "$title" --notes-file "$notes" --verify-tag
+          fi

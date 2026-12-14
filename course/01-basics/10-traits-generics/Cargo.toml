@@ -2,6 +2,7 @@
 name = "basics-10-traits-generics"
 version = "0.1.0"
 edition.workspace = true
+license.workspace = true
 publish = false
 description = "Traits and generics, a first look"
 

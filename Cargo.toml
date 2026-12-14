@@ -4,6 +4,7 @@ members = ["course/*/[0-9]*", "course/02-advanced/08-macros/derive", "xtask"]
 
 [workspace.package]
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 tokio = { version = "1.54", features = ["full"] }

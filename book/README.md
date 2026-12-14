@@ -17,6 +17,7 @@ Every lesson chapter has the same shape:
 
 ## Getting the PDFs
 
+- **From a release:** the [Releases page](https://github.com/hexuria/rust-tuts/releases) has the PDFs of each tagged edition, no sign-in needed. See [Publishing a release](#publishing-a-release).
 - **From CI:** every push to `main` runs the `Build the PDF books` job in [ci.yml](../.github/workflows/ci.yml). Open the latest successful run under the repository's Actions tab and download the `rust-tuts-pdfs` artifact (kept for 90 days).
 - **Locally:** install Typst (below), then from the repo root:
 
@@ -45,7 +46,7 @@ or download the release binary for your platform from the Typst releases page on
 book/template/book.typ     page style, title page, code and callout styles
 book/front/preface.md      preface of the complete book and the part PDFs
 book/front/using-the-pdfs.md   short note at the start of each lesson PDF
-book/front/license.md      license page of every PDF (placeholder until a license is chosen)
+book/front/license.md      license page of every PDF
 book/PRIMER_GUIDE.md       how to write a primer
 xtask/src/book.rs          Markdown to Typst, assembly, compilation
 xtask/src/sync.rs          checks that text code blocks match their backing files
@@ -70,17 +71,29 @@ Change the source, then rebuild; see the table in [CONTRIBUTING.md](../CONTRIBUT
 
 mdBook with a PDF backend depends on a headless browser or on LaTeX, and pandoc with a LaTeX engine needs a large TeX installation in CI and gives less control over the layout.
 
-## Publishing a release (not set up)
+## Publishing a release
 
-The PDFs are published as CI artifacts only. To also attach them to a GitHub Release, a maintainer can build them, then run, for example:
+Pushing a tag that starts with `v` runs [`.github/workflows/release.yml`](../.github/workflows/release.yml). It builds every PDF from the tagged commit and attaches them to a GitHub Release of the same name, so readers can download them from the [Releases page](https://github.com/hexuria/rust-tuts/releases) without signing in.
 
-```sh
-gh release create v1.0 target/book/pdf/rust-tuts.pdf target/book/pdf/parts/*.pdf \
-  --title "Rust, Validated v1.0" --notes "PDFs built from $(git rev-parse --short HEAD)"
-```
+1. Write the notes in `book/releases/<tag>.md`. Its first line is `# <release title>`; the rest becomes the release notes. Commit it to `main`.
+2. Tag the commit and push the tag:
 
-or add a job to CI that runs on a pushed tag and uploads the same files with `gh release upload`. Choose a license first (see below), since a release is public distribution.
+   ```sh
+   git tag -a v1.1.0 -m "Rust, Validated v1.1.0"
+   git push origin v1.1.0
+   ```
+
+Each release carries:
+
+| File | What it is |
+|---|---|
+| `rust-tuts.pdf` | the complete book |
+| `rust-tuts-part-01-basics.pdf`, `rust-tuts-part-02-advanced.pdf`, `rust-tuts-part-03-patterns.pdf` | one part each |
+| `rust-tuts-all-lessons.zip` | all 37 lesson PDFs in one download |
+| `basics-01-variables.pdf` and the rest | one PDF per lesson |
+
+`sh book/release-assets.sh` collects the same files into `target/book/release/` after `cargo xtask book`, so you can look at them before tagging. Pushing the tag again after deleting it, or re-running the workflow, replaces the files on an existing release.
 
 ## License
 
-The repository has no LICENSE file yet, so the license page in every PDF is a placeholder (`book/front/license.md`). Common choices for a free course are CC BY 4.0 (or CC BY-SA 4.0) for the text and MIT or Apache-2.0 (or both) for the code. Once a LICENSE is added, update `book/front/license.md` and the books pick it up on the next build.
+The text of the course and the PDF books are licensed under CC BY 4.0, and the code under MIT OR Apache-2.0. [LICENSE.md](../LICENSE.md) explains which applies to what, and `book/front/license.md` is the license page printed in every PDF.

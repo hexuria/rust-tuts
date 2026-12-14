@@ -64,3 +64,7 @@ cargo xtask book course/<part>/<lesson>       # the lesson's PDF still builds
 ```
 
 CI runs the same checks on the whole course. Write in plain, direct English.
+
+## License of contributions
+
+Unless you say otherwise, what you contribute is licensed like the rest of the repository: prose under CC BY 4.0, code under MIT OR Apache-2.0. See [LICENSE.md](LICENSE.md).

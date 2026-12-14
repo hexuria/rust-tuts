@@ -4,7 +4,7 @@ A three-part Rust course, from first bindings to idiomatic design patterns, wher
 
 Everything is checked in CI on Rust 1.97.0, edition 2024.
 
-**Free PDF books.** The course is also built into PDFs: one per lesson, one per part, and the complete book (about 1,450 pages), each lesson opening with a primer on the concepts behind it. Download them from the latest successful [CI run](https://github.com/hexuria/rust-tuts/actions/workflows/ci.yml) (artifact `rust-tuts-pdfs`), or build them yourself with `cargo xtask book`. See [book/README.md](book/README.md).
+**Free PDF books.** The course is also built into PDFs: one per lesson, one per part, and the complete book (about 1,450 pages), each lesson opening with a primer on the concepts behind it. Download them from the [Releases page](https://github.com/hexuria/rust-tuts/releases), get the newest build of `main` from the latest successful [CI run](https://github.com/hexuria/rust-tuts/actions/workflows/ci.yml) (artifact `rust-tuts-pdfs`), or build them yourself with `cargo xtask book`. See [book/README.md](book/README.md).
 
 ## Quick start
 
@@ -133,3 +133,7 @@ The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; eve
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also checks that the exercise stubs compile, runs clippy with warnings denied on the lesson libraries and tests, runs the C interop demos, and builds the PDF books.
 
 To set up a machine or an AI agent to validate (and improve) the course, follow [SETUP.md](SETUP.md). To add or change a lesson, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+The lesson text, primers and PDF books are licensed under [CC BY 4.0](LICENSE-CC-BY-4.0): share and adapt them freely, with credit. The code is dual licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. See [LICENSE.md](LICENSE.md) for what each covers and how to give credit.
