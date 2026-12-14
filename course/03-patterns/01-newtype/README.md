@@ -4,6 +4,17 @@
 
 A newtype is a struct with exactly one field, used to give an existing type a new identity. It costs nothing at runtime, yet it is the foundation for half the patterns in this tutorial: unit safety, distinct IDs, validated values, trait impls the orphan rule would otherwise forbid, and the phantom-typed tricks that typestate builds on. This page goes from the layout guarantees up to the API design questions (which traits to delegate, why `Deref` is usually wrong, how `derive` bites generic IDs). Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is a Cargo package, `patterns-01-newtype`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s04_email_parse.rs`). Run one with `cargo run -p patterns-01-newtype --example <name>`. Examples with deterministic output carry an `// expect-stdout:` block that the checker compares with the real output.
+- `snippets/`: every block that is meant to fail to compile (or to warn) is a standalone file whose header names the error code rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `src/exercises.rs`: the four exercises of section 9, with `todo!()` bodies. Run `cargo test -p patterns-01-newtype`; reference solutions are in `src/solutions.rs` (`cargo test -p patterns-01-newtype --features solutions`).
+- `cargo xtask check course/03-patterns/01-newtype` (from the repository root) checks all of the above.
+
+Each code block is followed by a ▶ line naming the file behind it. For quizzes, that line sits inside the answer so it does not give the answer away.
+
 **Sections:** [1 · What it is](#s1) · [2 · Type safety](#s2) · [3 · Orphan rule](#s3) · [4 · Invariants](#s4) · [5 · Delegation](#s5) · [6 · The Deref trap](#s6) · [7 · Phantom IDs](#s7) · [8 · In std](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -26,6 +37,8 @@ fn main() {
     println!("{}", size_of::<Option<Meters>>() == size_of::<Option<f64>>()); // true
 }
 ```
+
+▶ Run: `cargo run -p patterns-01-newtype --example s01_meters_zero_cost`
 
 "Zero cost" here is concrete: same size, same alignment, and after optimisation the same machine code as working on a bare `f64`. The field access `d.0` and the constructor `Meters(x)` compile to nothing. The cost of a newtype is paid entirely in source code (conversions, trait impls), never at runtime.
 
@@ -53,9 +66,11 @@ fn main() {
 }
 ```
 
+▶ Compiles with a warning: [snippets/s01_ffi_without_repr_warns.rs](snippets/s01_ffi_without_repr_warns.rs)
+
 ```text
 warning: `extern` block uses type `CPtr`, which is not FFI-safe
- --> src/main.rs:8:22
+ --> src/main.rs:8:18
   |
 8 |     fn strlen(s: CPtr) -> usize;
   |                  ^^^^ not FFI-safe
@@ -84,6 +99,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s01_ffi_repr_transparent`
+
 The other place `repr(transparent)` matters is reinterpreting memory without copying. With the attribute, `[Meters]` and `[f64]` have identical layout, so a slice can be viewed as the other type with a pointer cast:
 
 ```rust
@@ -104,6 +121,8 @@ fn main() {
     println!("{}", raw.iter().sum::<f64>()); // 4
 }
 ```
+
+▶ Run: `cargo run -p patterns-01-newtype --example s01_slice_cast_transparent`
 
 > Going the other way (`&[f64]` to `&[Meters]`) is equally sound for layout, but it skips any constructor. Only do it for newtypes that have no invariant. The `bytemuck` crate packages this pattern safely as its `TransparentWrapper` trait. Also note that `repr(transparent)` becomes part of your public contract: downstream unsafe code may rely on it, so removing it later is a breaking change.
 
@@ -137,6 +156,8 @@ fn main() {
 **B.** 8 8 16
 
 Right. `PhantomData<String>` is zero-sized no matter what `String` is, and `Option<UserId>` needs a separate tag because every `u64` bit pattern is a valid `UserId`: there is no niche to hide `None` in. Section 8 shows how `NonZero` gives you one.
+
+▶ Run: `cargo run -p patterns-01-newtype --example s01_quiz_sizes_phantom_option`
 
 </details>
 
@@ -185,6 +206,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s02_feet_into_meters`
+
 Forget the conversion and the program does not build:
 
 ```rust
@@ -202,6 +225,8 @@ fn main() {
     println!("{}", set_altitude(cruise));
 }
 ```
+
+▶ Must fail with E0308: [snippets/s02_forgot_conversion.rs](snippets/s02_forgot_conversion.rs)
 
 ```text
 error[E0308]: mismatched types
@@ -233,6 +258,8 @@ fn main() {
     cancel_order(order, user);
 }
 ```
+
+▶ Must fail with E0308: [snippets/s02_swapped_ids.rs](snippets/s02_swapped_ids.rs)
 
 ```text
 error[E0308]: arguments to this function are incorrect
@@ -279,6 +306,8 @@ fn main() {
 
 Right. A `type` alias is only another name for the same type. `UserId` and `OrderId` are both `u64`, so the swapped call is fine as far as the compiler is concerned, and the bug ships.
 
+▶ Run: `cargo run -p patterns-01-newtype --example s02_quiz_type_alias_swap`
+
 </details>
 
 **Quiz:** Given `fn transfer(from: AccountId, to: AccountId, amount: Cents)` where both are newtypes over `u64`, which mistake can a caller still make without a compile error?
@@ -311,6 +340,8 @@ impl fmt::Display for Vec<String> {
     }
 }
 ```
+
+▶ Must fail with E0117: [snippets/s03_orphan_display_for_vec.rs](snippets/s03_orphan_display_for_vec.rs)
 
 ```text
 error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
@@ -350,6 +381,8 @@ fn main() {
     println!("tags: {tags}"); // tags: rust, wasm, patterns
 }
 ```
+
+▶ Run: `cargo run -p patterns-01-newtype --example s03_comma_list_wrapper`
 
 ### Borrowed adapters: wrap a reference, not the value
 
@@ -393,6 +426,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s03_joined_adapter`
+
 The same move works for any foreign trait: a serialization trait from one crate on a type from another, a `tower` trait on a `hyper` type, and so on. The cost is that the wrapper does not have the inner type's API, which is exactly the delegation problem of section 5. (serde users sometimes reach for its "remote derive" feature instead, which generates the impl through a local mirror type; under the hood it is the same orphan-rule workaround.)
 
 **Quiz:** In your own crate, does this compile?
@@ -422,6 +457,8 @@ fn main() {
 **B.** Yes, it prints `#rust`
 
 Right. The orphan rule looks at all the types in the impl header, including trait parameters. `From<Tag>` mentions the local `Tag`, so the impl is allowed, and the blanket `Into` impl then gives you `.into()` for free. This is how a newtype provides an exit conversion to its inner type.
+
+▶ Run: `cargo run -p patterns-01-newtype --example s03_quiz_from_tag_for_string`
 
 </details>
 
@@ -507,6 +544,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s04_email_parse`
+
 The enforcement mechanism is module privacy, nothing else. Outside `mod email`, the tuple constructor is private, so this is rejected:
 
 ```rust
@@ -518,6 +557,8 @@ fn main() {
     let _forged = email::Email(String::from("not an email"));
 }
 ```
+
+▶ Must fail with E0603: [snippets/s04_private_constructor.rs](snippets/s04_private_constructor.rs)
 
 ```text
 error[E0603]: tuple struct constructor `Email` is private
@@ -572,6 +613,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s04_percentage_try_from`
+
 > Do not implement `From` for a fallible conversion and panic inside it. `From` promises an infallible conversion; callers (and `?`) rely on that. Fallible means `TryFrom` or `FromStr`.
 
 - **Pitfall: derives that construct values.** A private field stops your users, not your derives. `#[derive(Default)]` builds the value from the field's default (an empty `String`), and serde's `#[derive(Deserialize)]` fills the field directly from input, skipping your constructor. For serde, route deserialization through the checked path with the container attribute `#[serde(try_from = "String")]`; for `Default`, write the impl by hand or leave it out.
@@ -612,7 +655,9 @@ fn main() {
 
 **A.** `Ok(100) Err(OutOfRange(250))`
 
-Right. 40% of 250 is 100, and 250 fails the range check. `try_into` comes from the blanket `impl<T, U: TryFrom<T>> TryInto<U> for T`, which is in the 2021+ prelude.
+Right. 40% of 250 is 100, and 250 fails the range check. `try_into` comes from the blanket `impl<T, U: TryFrom<T>> TryInto<U> for T`, which is in the prelude (since edition 2021, so also in edition 2024).
+
+▶ Run: `cargo run -p patterns-01-newtype --example s04_quiz_try_into`
 
 </details>
 
@@ -650,6 +695,8 @@ fn main() {
 **B.** It panics with `non-empty by construction`
 
 Right. The derived `Default` impl is generated inside the module, where the field is visible, and it produces `NonEmptyString(String::new())`. The "impossible" `expect` fires. Every derive and every function in the module is part of the trusted surface.
+
+▶ Run: `cargo run -p patterns-01-newtype --example s04_quiz_derived_default_panics`
 
 </details>
 
@@ -736,6 +783,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s05_username_delegation`
+
 ### The Borrow contract
 
 `AsRef` and `Borrow` have identical signatures, but `Borrow` carries a contract: `x.borrow() == y.borrow()` must give the same answer as `x == y`, and likewise for `Hash` and `Ord`. `HashMap::get` relies on it: it hashes the `&str` you pass, then compares it against `key.borrow()`. A newtype with custom equality that still implements `Borrow` to the inner type quietly breaks lookups. Breaking it is not undefined behaviour, just wrong results.
@@ -786,6 +835,8 @@ fn main() {
 **B.** `true false`
 
 Right. Looking up with a `Caseless` uses its own `Hash` and `Eq`, so it matches. Looking up with `"alice"` hashes the `str` (which happens to equal the stored lowercase hash), then compares `"Alice" == "alice"` with `str`'s case-sensitive equality and misses. Drop the `Borrow` impl or make the stored form canonical.
+
+▶ Run: `cargo run -p patterns-01-newtype --example s05_quiz_borrow_contract`
 
 </details>
 
@@ -839,6 +890,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s05_meters_operators`
+
 Asking for the forbidden product is a type error, which is the point:
 
 ```rust
@@ -850,6 +903,8 @@ fn main() {
     let _bad = side * side;
 }
 ```
+
+▶ Must fail with E0369: [snippets/s05_meters_times_meters.rs](snippets/s05_meters_times_meters.rs)
 
 ```text
 error[E0369]: cannot multiply `Meters` by `Meters`
@@ -895,6 +950,8 @@ fn main() {
 **B.** Compile error E0277: `Sum` is not implemented for `Meters`
 
 Right. `Iterator::sum` requires `S: Sum<Self::Item>`, and there is no blanket impl from `Add` (it would also need a zero). rustc says: "a value of type `Meters` cannot be made by summing an iterator over elements of type `Meters`". Implement `Sum` (and often `Sum<&Meters>`) yourself.
+
+▶ Must fail with E0277: [snippets/s05_quiz_sum_needs_impl.rs](snippets/s05_quiz_sum_needs_impl.rs)
 
 </details>
 
@@ -954,6 +1011,8 @@ fn main() {
 
 Right. `push` and `clear` reach the inner `Vec` through `DerefMut`, emptying it. Then method lookup finds the inherent `NonEmptyVec::first` before it ever derefs to the slice method, so the "infallible" `self.0[0]` runs on an empty vector and panics.
 
+▶ Run: `cargo run -p patterns-01-newtype --example s06_quiz_deref_mut_breaks_invariant`
+
 </details>
 
 **Quiz:** `Deref` to `Vec<u32>` makes `s.iter()` work. Does the `for` loop compile?
@@ -987,6 +1046,8 @@ fn main() {
 **B.** No, E0277: `Scores` is not an iterator
 
 Right. `for` requires `Scores: IntoIterator`, a trait bound, and trait bounds never go through `Deref`. Method calls auto-deref; trait resolution does not. If you want `for` loops, implement `IntoIterator` for `Scores` and `&Scores` explicitly.
+
+▶ Must fail with E0277: [snippets/s06_quiz_for_loop_ignores_deref.rs](snippets/s06_quiz_for_loop_ignores_deref.rs)
 
 </details>
 
@@ -1029,6 +1090,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s06_sorted_vec_read_only_deref`
+
 Even here, think about whether three explicit methods (`as_slice`, `iter`, `len`) would be the better contract. Explicit delegation is boring, but it is the API you chose, and it survives refactoring of the field.
 
 <a id="s7"></a>
@@ -1045,6 +1108,8 @@ The obvious version derives everything:
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Id<T>(u64, PhantomData<T>);
 ```
+
+▶ Run: `cargo run -p patterns-01-newtype --example s07_derived_id` (adds the `PhantomData` import and a `main`)
 
 But `derive` is syntactic: for a generic struct it adds a `T: Trait` bound for every type parameter, whether or not a field of type `T` exists. The derived `Clone` is `impl<T: Clone> Clone for Id<T>`. Your entity types are rarely `Copy` (a `User` with a `String` name never is), so `Id<User>` silently is not `Copy` either:
 
@@ -1064,6 +1129,8 @@ fn main() {
     println!("{} {}", a.0, b.0);
 }
 ```
+
+▶ Must fail with E0382: [snippets/s07_derived_copy_bound.rs](snippets/s07_derived_copy_bound.rs)
 
 ```text
 error[E0382]: borrow of moved value: `a`
@@ -1163,6 +1230,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s07_phantom_id_repo`
+
 Both IDs have raw value 1, and the compiler still keeps them apart. Note that `HashMap<Id<User>, User>` works even though `User` is neither `Hash` nor `Eq`, thanks to the manual impls.
 
 **Quiz:** What happens with the derived version?
@@ -1194,6 +1263,8 @@ fn main() {
 
 Right. `PhantomData<T>` itself is `Eq` and `Hash` for any `T`, but the derive adds `T: Eq` and `T: Hash` to the impl anyway, so `Id<User>` does not satisfy `HashSet::insert`'s bounds. rustc even notes "consider manually implementing `Eq` to avoid undesired bounds".
 
+▶ Must fail with E0277: [snippets/s07_quiz_derived_hash_bound.rs](snippets/s07_quiz_derived_hash_bound.rs)
+
 </details>
 
 ### Which PhantomData?
@@ -1217,6 +1288,8 @@ fn main() {
     need_send(id);
 }
 ```
+
+▶ Must fail with E0277: [snippets/s07_phantom_t_not_send.rs](snippets/s07_phantom_t_not_send.rs)
 
 ```text
 error[E0277]: `Rc<Node>` cannot be sent between threads safely
@@ -1265,6 +1338,8 @@ fn main() {
 
 Right. Function pointers are `Send` and `Sync` regardless of their signature, so `PhantomData<fn() -> T>` never constrains auto traits. The ID is just a `u64` as far as threads are concerned.
 
+▶ Run: `cargo run -p patterns-01-newtype --example s07_quiz_fn_marker_is_send`
+
 </details>
 
 ### Or: a macro per ID
@@ -1299,6 +1374,8 @@ fn main() {
     assert_eq!(u.get(), i.get()); // same raw value, different types
 }
 ```
+
+▶ Run: `cargo run -p patterns-01-newtype --example s07_id_macro`
 
 <a id="s8"></a>
 
@@ -1339,6 +1416,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-01-newtype --example s08_std_newtypes`
+
 In the ecosystem the pattern is everywhere too. serde has first-class support: `#[serde(transparent)]` serializes a newtype exactly as its field, and `#[serde(try_from = "...")]` (section 4) keeps deserialization behind your constructor. Database layers commonly map a newtype column straight to the inner SQL type, and HTTP crates use newtypes such as header names and status codes to carry validated strings and numbers.
 
 **Quiz:** What does this print on a 64-bit target?
@@ -1372,6 +1451,8 @@ fn main() {
 
 Right. `Port` inherits the zero niche of `NonZero<u16>`, so the `Option` stays 2 bytes. `Handle` wraps a plain `u32` with no niche, so the tag needs space and alignment pads it to 8. `Box` is non-null, so `Option<Box<_>>` is pointer-sized.
 
+▶ Run: `cargo run -p patterns-01-newtype --example s08_quiz_niche_sizes`
+
 </details>
 
 **Quiz:** What does this print?
@@ -1401,6 +1482,8 @@ fn main() {
 
 Right. `BinaryHeap` pops the greatest element, and `Reverse` inverts the ordering of the tuple, so the smallest priority comes out first: 2, 5, 9. A one-line newtype replaced a custom `Ord` impl.
 
+▶ Run: `cargo run -p patterns-01-newtype --example s08_quiz_reverse_heap`
+
 </details>
 
 ### Type alias or newtype?
@@ -1418,6 +1501,8 @@ And when not to: a private helper where a good variable name says everything, a 
 
 ## Exercises
 
+The four exercises are real code in this crate. Work in [src/exercises.rs](src/exercises.rs): each exercise is a module there (`temperature`, `slug`, `store`, `non_empty`) with the types and signatures given and `todo!()` bodies. Check your work with `cargo test -p patterns-01-newtype`. The reference solutions are in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-01-newtype --features solutions` runs the same tests against them. The solutions shown below are those modules.
+
 ### 1. Temperatures that cannot be mixed [Level 1]
 
 Define `Celsius(f64)` and `Fahrenheit(f64)` newtypes. Implement `From` in both directions (F = C × 9/5 + 32) and a function `is_freezing(t: Celsius) -> bool`. Calling it with a `Fahrenheit` must require an explicit `.into()`.
@@ -1433,36 +1518,38 @@ Derive `Debug, Clone, Copy, PartialEq, PartialOrd`. Two `impl From` blocks; `Int
 <summary>Show solution</summary>
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-struct Celsius(f64);
+/// Exercise 1 [Level 1]: temperatures that cannot be mixed.
+pub mod temperature {
+    /// A temperature in degrees Celsius.
+    #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+    pub struct Celsius(pub f64);
 
-#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-struct Fahrenheit(f64);
+    /// A temperature in degrees Fahrenheit.
+    #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+    pub struct Fahrenheit(pub f64);
 
-impl From<Celsius> for Fahrenheit {
-    fn from(c: Celsius) -> Self {
-        Fahrenheit(c.0 * 9.0 / 5.0 + 32.0)
+    /// F = C × 9/5 + 32.
+    impl From<Celsius> for Fahrenheit {
+        fn from(c: Celsius) -> Self {
+            Fahrenheit(c.0 * 9.0 / 5.0 + 32.0)
+        }
     }
-}
 
-impl From<Fahrenheit> for Celsius {
-    fn from(f: Fahrenheit) -> Self {
-        Celsius((f.0 - 32.0) * 5.0 / 9.0)
+    /// C = (F − 32) × 5/9.
+    impl From<Fahrenheit> for Celsius {
+        fn from(f: Fahrenheit) -> Self {
+            Celsius((f.0 - 32.0) * 5.0 / 9.0)
+        }
     }
-}
 
-fn is_freezing(t: Celsius) -> bool {
-    t <= Celsius(0.0)
-}
-
-fn main() {
-    assert_eq!(Fahrenheit::from(Celsius(100.0)), Fahrenheit(212.0));
-    assert_eq!(Celsius::from(Fahrenheit(212.0)), Celsius(100.0));
-    assert!(is_freezing(Fahrenheit(14.0).into()));
-    assert!(!is_freezing(Celsius(3.5)));
-    println!("ok");
+    /// True at or below 0 °C. A `Fahrenheit` needs an explicit `.into()`.
+    pub fn is_freezing(t: Celsius) -> bool {
+        t <= Celsius(0.0)
+    }
 }
 ```
+
+▶ Checked by `cargo test -p patterns-01-newtype --features solutions`: this is module `temperature` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 The conversion formula exists in exactly one place per direction, and `is_freezing` cannot be called with a raw `f64` or the wrong unit. This is the Mars Climate Orbiter fix in miniature.
 
@@ -1483,14 +1570,25 @@ Do all checks in `from_str` and have `try_from` call `s.parse()`. Derived `Parti
 <summary>Show solution</summary>
 
 ```rust
-mod slug {
+/// Exercise 2 [Level 2]: a validated slug used as a map key.
+pub mod slug {
     use std::borrow::Borrow;
     use std::fmt;
     use std::str::FromStr;
 
+    /// 1 to 40 bytes of `a-z`, `0-9` and `-`, not starting or ending with `-`,
+    /// and with no `--`. The field is private: code outside this module cannot
+    /// build a `Slug` without going through `FromStr` / `TryFrom`.
+    ///
+    /// ```compile_fail,E0603
+    /// use patterns_01_newtype::exercises::slug::Slug;
+    /// let forged = Slug(String::from("NOT A SLUG")); // private constructor
+    /// ```
     #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub struct Slug(String);
 
+    /// Why a string is not a valid slug. Checked in this order: length, then
+    /// characters (reporting the first bad one), then dashes.
     #[derive(Debug, PartialEq)]
     pub enum SlugError {
         Length,
@@ -1504,7 +1602,10 @@ mod slug {
             if s.is_empty() || s.len() > 40 {
                 return Err(SlugError::Length);
             }
-            if let Some(c) = s.chars().find(|c| !(c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')) {
+            if let Some(c) = s
+                .chars()
+                .find(|c| !(c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-'))
+            {
                 return Err(SlugError::BadChar(c));
             }
             if s.starts_with('-') || s.ends_with('-') || s.contains("--") {
@@ -1533,33 +1634,16 @@ mod slug {
         }
     }
 
+    // Sound: the derived Eq/Hash/Ord of a one-field struct agree with str's.
     impl Borrow<str> for Slug {
         fn borrow(&self) -> &str {
             &self.0
         }
     }
 }
-
-use slug::{Slug, SlugError};
-use std::collections::HashMap;
-
-fn main() {
-    let post: Slug = "newtype-deep-dive".parse().unwrap();
-    assert_eq!(post.to_string(), "newtype-deep-dive");
-
-    assert_eq!("".parse::<Slug>(), Err(SlugError::Length));
-    assert_eq!(Slug::try_from("Hello"), Err(SlugError::BadChar('H')));
-    assert_eq!(Slug::try_from("a--b"), Err(SlugError::Dashes));
-    assert_eq!(Slug::try_from("-a"), Err(SlugError::Dashes));
-
-    let mut views: HashMap<Slug, u32> = HashMap::new();
-    views.insert(post.clone(), 41);
-    *views.get_mut("newtype-deep-dive").unwrap() += 1;
-    assert_eq!(views.get("newtype-deep-dive"), Some(&42));
-    assert_eq!(post.as_ref().len(), 17);
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p patterns-01-newtype --features solutions`: this is module `slug` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 The only constructor visible outside `mod slug` is `from_str` (and `try_from`, which delegates to it), so every `Slug` in the program is valid. `Borrow<str>` turns lookups into zero-allocation `&str` queries.
 
@@ -1567,7 +1651,7 @@ The only constructor visible outside `mod slug` is `from_str` (and `try_from`, w
 
 ### 3. A typed repository with phantom IDs [Level 3]
 
-Write `Id<T>` with a `PhantomData<fn() -> T>` marker and manual `Clone`, `Copy`, `PartialEq`, `Eq`, `Hash`, `PartialOrd`, `Ord` impls with no bounds on `T`. Then a `Store<T>` backed by a `BTreeMap<Id<T>, T>` with `insert`, `get`, `remove` and `ids()` (in ascending order). Prove in `main` that `Id<Book>` is `Copy`, `Send` and usable as a `BTreeMap` key even though `Book` holds an `Rc` and implements nothing.
+Write `Id<T>` with a `PhantomData<fn() -> T>` marker and manual `Clone`, `Copy`, `PartialEq`, `Eq`, `Hash`, `PartialOrd`, `Ord` impls with no bounds on `T`. Then a `Store<T>` backed by a `BTreeMap<Id<T>, T>` with `insert`, `get`, `remove` and `ids()` (in ascending order). Give `Store<T>` a `Default` impl too, written by hand for the same reason. The tests check that `Id<Book>` is `Copy`, `Send` and usable as a `BTreeMap` key even though `Book` holds an `Rc` and implements nothing.
 
 <details>
 <summary>Hint</summary>
@@ -1580,97 +1664,112 @@ Write `Id<T>` with a `PhantomData<fn() -> T>` marker and manual `Clone`, `Copy`,
 <summary>Show solution</summary>
 
 ```rust
-use std::cmp::Ordering;
-use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
-use std::marker::PhantomData;
-use std::rc::Rc;
+/// Exercise 3 [Level 3]: a typed repository with phantom IDs.
+pub mod store {
+    use std::cmp::Ordering;
+    use std::collections::BTreeMap;
+    use std::hash::{Hash, Hasher};
+    use std::marker::PhantomData;
 
-pub struct Id<T> {
-    raw: u64,
-    _p: PhantomData<fn() -> T>,
-}
-
-impl<T> Id<T> {
-    fn new(raw: u64) -> Self {
-        Id { raw, _p: PhantomData }
+    /// An ID for rows of type `T`. `T` is never stored: the `fn() -> T` marker
+    /// keeps `Id<T>` `Send + Sync` and owning nothing, whatever `T` is.
+    pub struct Id<T> {
+        raw: u64,
+        _p: PhantomData<fn() -> T>,
     }
-    pub fn get(self) -> u64 {
-        self.raw
+
+    impl<T> Id<T> {
+        fn new(raw: u64) -> Self {
+            Id {
+                raw,
+                _p: PhantomData,
+            }
+        }
+
+        /// The raw number behind the ID.
+        pub fn get(self) -> u64 {
+            self.raw
+        }
     }
-}
 
-impl<T> Clone for Id<T> {
-    fn clone(&self) -> Self { *self }
-}
-impl<T> Copy for Id<T> {}
-impl<T> PartialEq for Id<T> {
-    fn eq(&self, o: &Self) -> bool { self.raw == o.raw }
-}
-impl<T> Eq for Id<T> {}
-impl<T> Hash for Id<T> {
-    fn hash<H: Hasher>(&self, h: &mut H) { self.raw.hash(h) }
-}
-impl<T> PartialOrd for Id<T> {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) }
-}
-impl<T> Ord for Id<T> {
-    fn cmp(&self, o: &Self) -> Ordering { self.raw.cmp(&o.raw) }
-}
-
-pub struct Store<T> {
-    rows: BTreeMap<Id<T>, T>,
-    next: u64,
-}
-
-impl<T> Store<T> {
-    pub fn new() -> Self {
-        Store { rows: BTreeMap::new(), next: 1 }
+    // Manual impls: no `T: Trait` bounds, unlike what `derive` would generate.
+    impl<T> Clone for Id<T> {
+        fn clone(&self) -> Self {
+            *self
+        }
     }
-    pub fn insert(&mut self, row: T) -> Id<T> {
-        let id = Id::new(self.next);
-        self.next += 1;
-        self.rows.insert(id, row);
-        id
+    impl<T> Copy for Id<T> {}
+    impl<T> PartialEq for Id<T> {
+        fn eq(&self, o: &Self) -> bool {
+            self.raw == o.raw
+        }
     }
-    pub fn get(&self, id: Id<T>) -> Option<&T> {
-        self.rows.get(&id)
+    impl<T> Eq for Id<T> {}
+    impl<T> Hash for Id<T> {
+        fn hash<H: Hasher>(&self, h: &mut H) {
+            self.raw.hash(h)
+        }
     }
-    pub fn remove(&mut self, id: Id<T>) -> Option<T> {
-        self.rows.remove(&id)
+    impl<T> PartialOrd for Id<T> {
+        fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+            Some(self.cmp(o))
+        }
     }
-    pub fn ids(&self) -> Vec<Id<T>> {
-        self.rows.keys().copied().collect()
+    impl<T> Ord for Id<T> {
+        fn cmp(&self, o: &Self) -> Ordering {
+            self.raw.cmp(&o.raw)
+        }
     }
-}
 
-struct Book {
-    title: Rc<str>, // not Send, not Hash, not Ord
-}
+    /// Rows of type `T`, keyed by `Id<T>`. IDs start at 1 and are never reused.
+    pub struct Store<T> {
+        rows: BTreeMap<Id<T>, T>,
+        next: u64,
+    }
 
-fn assert_send<S: Send>() {}
+    impl<T> Store<T> {
+        pub fn new() -> Self {
+            Store {
+                rows: BTreeMap::new(),
+                next: 1,
+            }
+        }
 
-fn main() {
-    assert_send::<Id<Book>>();
+        /// Stores `row` and returns its new ID.
+        pub fn insert(&mut self, row: T) -> Id<T> {
+            let id = Id::new(self.next);
+            self.next += 1;
+            self.rows.insert(id, row);
+            id
+        }
 
-    let mut books = Store::new();
-    let a = books.insert(Book { title: "SICP".into() });
-    let b = books.insert(Book { title: "TAPL".into() });
-    let c = books.insert(Book { title: "PFDS".into() });
+        pub fn get(&self, id: Id<T>) -> Option<&T> {
+            self.rows.get(&id)
+        }
 
-    let copy = b; // Copy: `b` stays usable
-    assert_eq!(books.get(b).map(|bk| &*bk.title), Some("TAPL"));
-    assert_eq!(books.remove(copy).map(|bk| bk.title.to_string()), Some("TAPL".to_string()));
-    assert!(books.get(b).is_none());
+        pub fn remove(&mut self, id: Id<T>) -> Option<T> {
+            self.rows.remove(&id)
+        }
 
-    let ids: Vec<u64> = books.ids().into_iter().map(Id::get).collect();
-    assert_eq!(ids, vec![a.get(), c.get()]);
-    assert!(a < c);
-    println!("ok");
+        /// The IDs currently stored, in ascending order.
+        pub fn ids(&self) -> Vec<Id<T>> {
+            self.rows.keys().copied().collect()
+        }
+    }
+
+    // Written by hand for the same reason as the impls above:
+    // `#[derive(Default)]` would require `T: Default`.
+    impl<T> Default for Store<T> {
+        fn default() -> Self {
+            Store::new()
+        }
+    }
 }
 ```
 
-Every impl is bound-free, so the capabilities of `Id<T>` are independent of `T`. The `fn() -> T` marker keeps the ID `Send` even though `Book` contains an `Rc`; with `PhantomData<T>` the `assert_send` line would fail with E0277.
+▶ Checked by `cargo test -p patterns-01-newtype --features solutions`: this is module `store` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
+
+Every impl is bound-free, so the capabilities of `Id<T>` are independent of `T`. The `fn() -> T` marker keeps the ID `Send` even though `Book` contains an `Rc`; with `PhantomData<T>` the `assert_send_sync::<Id<Book>>()` check in the tests would fail with E0277.
 
 </details>
 
@@ -1689,7 +1788,16 @@ Store a `Vec<T>` and keep `len() >= 1` as the invariant. `first` can use `&self.
 <summary>Show solution</summary>
 
 ```rust
-mod nev {
+/// Exercise 4 [Level 4]: `NonEmptyVec` without `Deref`.
+pub mod non_empty {
+    /// A vector that always holds at least one element. It does not implement
+    /// `Deref`, so `clear`, `truncate` and `drain` are not reachable:
+    ///
+    /// ```compile_fail,E0599
+    /// use patterns_01_newtype::exercises::non_empty::NonEmptyVec;
+    /// let mut v = NonEmptyVec::new(1);
+    /// v.clear(); // no method named `clear`
+    /// ```
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub struct NonEmptyVec<T>(Vec<T>); // invariant: len() >= 1
 
@@ -1697,43 +1805,60 @@ mod nev {
         pub fn new(first: T) -> Self {
             NonEmptyVec(vec![first])
         }
+
         pub fn push(&mut self, x: T) {
             self.0.push(x);
         }
-        /// Removes the last element, but never the only one.
+
+        /// Removes and returns the last element, but never the only one:
+        /// returns `None` when one element is left.
         pub fn pop(&mut self) -> Option<T> {
             if self.0.len() > 1 { self.0.pop() } else { None }
         }
+
         pub fn first(&self) -> &T {
             &self.0[0]
         }
+
         pub fn last(&self) -> &T {
             &self.0[self.0.len() - 1]
         }
+
+        // No `is_empty`: it would always return false.
+        #[allow(clippy::len_without_is_empty)]
         pub fn len(&self) -> usize {
             self.0.len()
         }
+
         pub fn as_slice(&self) -> &[T] {
             &self.0
         }
+
         pub fn iter(&self) -> std::slice::Iter<'_, T> {
             self.0.iter()
         }
+
         pub fn into_vec(self) -> Vec<T> {
             self.0
         }
     }
 
     impl<T: Ord> NonEmptyVec<T> {
+        /// The largest element. No `Option`: the vector is never empty.
         pub fn max(&self) -> &T {
             self.0.iter().max().expect("invariant: non-empty")
         }
     }
 
     impl<T> TryFrom<Vec<T>> for NonEmptyVec<T> {
-        type Error = Vec<T>; // hand the (empty) input back
+        /// The (empty) input vector, handed back.
+        type Error = Vec<T>;
         fn try_from(v: Vec<T>) -> Result<Self, Vec<T>> {
-            if v.is_empty() { Err(v) } else { Ok(NonEmptyVec(v)) }
+            if v.is_empty() {
+                Err(v)
+            } else {
+                Ok(NonEmptyVec(v))
+            }
         }
     }
 
@@ -1753,35 +1878,9 @@ mod nev {
         }
     }
 }
-
-use nev::NonEmptyVec;
-
-fn main() {
-    let mut v = NonEmptyVec::new(3);
-    v.push(9);
-    v.push(4);
-    assert_eq!((*v.first(), *v.last(), *v.max(), v.len()), (3, 4, 9, 3));
-
-    assert_eq!(v.pop(), Some(4));
-    assert_eq!(v.pop(), Some(9));
-    assert_eq!(v.pop(), None); // the last element stays
-    assert_eq!(v.as_slice(), &[3]);
-
-    let empty: Vec<i32> = Vec::new();
-    assert_eq!(NonEmptyVec::try_from(empty), Err(vec![]));
-    let w = NonEmptyVec::try_from(vec![1, 2, 3]).unwrap();
-
-    let mut sum = 0;
-    for x in &w {
-        sum += x;
-    }
-    assert_eq!(sum, 6);
-    assert_eq!(w.iter().rev().copied().collect::<Vec<_>>(), vec![3, 2, 1]);
-    assert_eq!(w.clone().into_iter().map(|x| x * 10).collect::<Vec<_>>(), vec![10, 20, 30]);
-    assert_eq!(w.into_vec(), vec![1, 2, 3]);
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p patterns-01-newtype --features solutions`: this is module `non_empty` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 Each delegated method was chosen on purpose, and none of them can empty the vector, so `first`, `last` and `max` can return plain references. The two `IntoIterator` impls give back what `Deref` would have pretended to give (`for` loops), without leaking `clear`, `truncate` or `drain`. Returning the input vector as the `TryFrom` error is the std convention (compare `String::from_utf8` giving back the bytes).
 
@@ -1834,6 +1933,8 @@ fn main() {
 **B.** Compile error E0382: borrow of moved value `a`
 
 Right. A newtype inherits nothing from its field, not even `Copy`. `let b = a` moves, and reading `a.0` afterwards is E0382. Add `#[derive(Clone, Copy)]` if copying is meant to be part of the type's contract.
+
+▶ Must fail with E0382: [snippets/s10_quiz_newtype_is_not_copy.rs](snippets/s10_quiz_newtype_is_not_copy.rs)
 
 </details>
 

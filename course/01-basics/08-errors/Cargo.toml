@@ -1,0 +1,12 @@
+[package]
+name = "basics-08-errors"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Option, Result and error handling"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-08-errors --features solutions
+solutions = []
+
+[dependencies]

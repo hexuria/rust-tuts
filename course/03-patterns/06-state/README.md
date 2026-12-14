@@ -4,6 +4,15 @@
 
 The Gang of Four State pattern hands behaviour to a swappable state object. Rust can do that with trait objects, but most Rust state machines are enums: a closed set of states, each carrying exactly the data it needs, with transitions written as a `match` the compiler checks for exhaustiveness. This page starts from the Book's `Box<dyn State>` example, moves to enums, works through the borrow-checker friction of transitioning through `&mut self`, and ends with the state machines rustc writes for you: async functions and iterators. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This directory is a Cargo package, `patterns-06-state`, in the course workspace.
+
+- Every runnable code block below is an example in [`examples/`](examples/). Run one with `cargo run -p patterns-06-state --example <name>`; the name is given under each block. Where the output is deterministic, the expected stdout is recorded at the bottom of the example file and checked.
+- Every block that is meant to fail to compile (or to warn) is in [`snippets/`](snippets/), with the error code it must produce in its first lines.
+- The exercises (section 9) are real code: stubs in [`src/exercises.rs`](src/exercises.rs), tests in [`tests/exercises.rs`](tests/exercises.rs), reference solutions in [`src/solutions.rs`](src/solutions.rs). Run `cargo test -p patterns-06-state` while you work, and `cargo test -p patterns-06-state --features solutions` to run the same tests against the reference solutions.
+- `cargo xtask check course/03-patterns/06-state` checks everything at once: it runs every example against its recorded output, checks every snippet's error code, and runs the tests against the solutions.
+
 **Sections:** [1 · GoF State and the Book's Post](#s1) · [2 · Enums as state machines](#s2) · [3 · Transitions through &mut self](#s3) · [4 · Event-driven machines](#s4) · [5 · Trait objects vs enums vs typestate](#s5) · [6 · Hierarchical states](#s6) · [7 · Async fns and iterators](#s7) · [8 · Testing and debugging](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -80,6 +89,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s01_book_post_trait_objects`
+
 ```text
 draft: ""
 review: ""
@@ -88,7 +99,7 @@ published: "I ate a salad for lunch today"
 
 ### Why `self: Box<Self>`
 
-A transition consumes the old state and produces a new one, so the natural signature takes `self` by value. But a by-value `self` cannot be called through `dyn State`, because the callee would need to receive an unsized value. Try `fn next(self) -> Box<dyn State>` and calling it on a `Box<dyn State>` gives `` error[E0161]: cannot move a value of type `dyn State` ``. The receiver `self: Box<Self>` is dispatchable: the vtable entry receives the box, so the state object can move itself out, return itself (`self` coerces to `Box<dyn State>`), or be dropped while a new box is returned.
+A transition consumes the old state and produces a new one, so the natural signature takes `self` by value. But a by-value `self` cannot be called through `dyn State`, because the callee would need to receive an unsized value. Try `fn next(self) -> Box<dyn State>` and calling it on a `Box<dyn State>` gives `` error[E0161]: cannot move a value of type `dyn State` `` ([snippets/s01_by_value_self_through_dyn.rs](snippets/s01_by_value_self_through_dyn.rs)). The receiver `self: Box<Self>` is dispatchable: the vtable entry receives the box, so the state object can move itself out, return itself (`self` coerces to `Box<dyn State>`), or be dropped while a new box is returned.
 
 ### Why the `Option`
 
@@ -113,6 +124,8 @@ fn main() {
     p.request_review();
 }
 ```
+
+▶ Must fail with E0507: [snippets/s01_move_box_out_of_mut_ref.rs](snippets/s01_move_box_out_of_mut_ref.rs)
 
 ```text
 error[E0507]: cannot move out of `self.state` which is behind a mutable reference
@@ -161,6 +174,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s01_quiz_reassign_local_box`
+
 - **A.** error[E0507]: cannot move out of `s`
 - **B.** Prints `draft published`
 - **C.** Prints `published published`
@@ -177,7 +192,7 @@ Right. Moving out of a local you own and reassigning it is fine: between the mov
 ### The downsides, honestly
 
 - **The `Option` take dance.** Every transition is `if let Some(s) = self.state.take() { self.state = Some(...) }`, and every read is `as_ref().unwrap()`. The `None` is a state that only exists mid-transition, yet the type admits it everywhere.
-- **Duplicated defaults.** Each state has to say "this event does nothing here" by returning `self`. With five events and six states that is a lot of boilerplate. Default methods cannot help for the transitions, because a default `fn approve(self: Box<Self>) -> Box<dyn State> { self }` needs `Self: Sized` to coerce `Box<Self>` into `Box<dyn State>`, and adding that bound removes the method from the vtable.
+- **Duplicated defaults.** Each state has to say "this event does nothing here" by returning `self`. With five events and six states that is a lot of boilerplate. Default methods cannot help for the transitions, because a default `fn approve(self: Box<Self>) -> Box<dyn State> { self }` needs `Self: Sized` to coerce `Box<Self>` into `Box<dyn State>`, and adding that bound removes the method from the vtable. Without the bound the default body fails with E0277, "the size for values of type `Self` cannot be known at compilation time" ([snippets/s01_default_transition_needs_sized.rs](snippets/s01_default_transition_needs_sized.rs)).
 - **States know each other.** `Draft` constructs `PendingReview`. The transition graph is scattered across impls instead of being visible in one place.
 - **Invalid transitions are silent.** `approve()` on a draft returns nothing and changes nothing. The caller cannot tell an accepted event from an ignored one without inspecting the state.
 - **Rules leak.** `add_text` works in every state, because the context owns the content and nobody asked the state. Fixing it means another trait method and another round of defaults.
@@ -202,6 +217,8 @@ fn main() {
     let _ = s.request_review();
 }
 ```
+
+▶ Must fail with E0038: [snippets/s01_quiz_self_return_not_dyn_compatible.rs](snippets/s01_quiz_self_return_not_dyn_compatible.rs)
 
 - **A.** Compiles; `duplicate` just cannot be called on `dyn State`
 - **B.** error[E0038]: the trait `State` is not dyn compatible
@@ -281,6 +298,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s02_post_as_enum`
+
 ```text
 PendingReview { text: "salad", approvals: 1 } -> ""
 Published { text: "salad" } -> "salad"
@@ -314,6 +333,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0004: [snippets/s02_new_variant_non_exhaustive.rs](snippets/s02_new_variant_non_exhaustive.rs)
+
 ```text
 error[E0004]: non-exhaustive patterns: `Light::FlashingRed` not covered
  --> src/main.rs:4:11
@@ -344,6 +365,8 @@ fn main() {
     println!("{:?}", next(Light::Yellow));
 }
 ```
+
+▶ Must fail with E0170: [snippets/s02_quiz_missing_variant_path.rs](snippets/s02_quiz_missing_variant_path.rs)
 
 - **A.** Prints `Red`
 - **B.** Prints `Green`, with an "unreachable pattern" warning
@@ -377,6 +400,8 @@ fn main() {
     println!("{}", action(Light::FlashingYellow));
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s02_quiz_wildcard_swallows_new_variant`
 
 - **A.** error[E0004]: non-exhaustive patterns
 - **B.** Prints `stop`
@@ -423,6 +448,8 @@ fn main() {
     m.close();
 }
 ```
+
+▶ Must fail with E0507: [snippets/s03_move_out_of_variant_behind_mut.rs](snippets/s03_move_out_of_variant_behind_mut.rs)
 
 ```text
 error[E0507]: cannot move out of `self.state.session` as enum variant `Connected` which is behind a mutable reference
@@ -514,6 +541,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s03_replace_take_consume`
+
 ```text
 Closed { reason: "bye" }
 ["connected after 2 attempts", "closing s-2"]
@@ -557,6 +586,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s03_quiz_copy_states`
+
 - **A.** error[E0507]: cannot move out of `self.phase`
 - **B.** Prints `Done`
 - **C.** Prints `Running`
@@ -594,6 +625,8 @@ fn main() {
     m.close();
 }
 ```
+
+▶ Must fail with E0277: [snippets/s03_quiz_take_needs_default.rs](snippets/s03_quiz_take_needs_default.rs)
 
 - **A.** Compiles and prints nothing
 - **B.** error[E0277]: the trait bound `Conn: Default` is not satisfied
@@ -671,6 +704,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s04_turnstile_events`
+
 ```text
 ok   Coin -> Locked { coins: 1 }
 skip Push in Locked { coins: 1 }
@@ -716,6 +751,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s04_quiz_try_fold_door`
+
 - **A.** `Ok(Closed)`
 - **B.** `Err((Locked, Open))`
 - **C.** `Ok(Locked)`
@@ -748,6 +785,10 @@ fn main() {
     println!("{s:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s04_quiz_guard_after_twin`
+
+▶ Compiles with a warning ("unreachable pattern"): [snippets/s04_quiz_guard_after_twin_warns.rs](snippets/s04_quiz_guard_after_twin_warns.rs)
 
 - **A.** Prints `Unlocked`
 - **B.** Compiles with an "unreachable pattern" warning and prints `Locked { coins: 3 }`
@@ -831,6 +872,8 @@ fn main() {
     }
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s05_enum_of_state_structs`
 
 ```text
 draft, 3 chars
@@ -957,6 +1000,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s06_nested_player`
+
 ```text
 Loaded { track: "intro.ogg", playback: Paused { pos: 2 } } muted=true volume=5
 ```
@@ -979,6 +1024,8 @@ enum FlatPlayer {
     // add shuffle on/off and this becomes 12 variants
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s06_state_explosion`
 
 Every handler now has to preserve "mutedness" across transitions by hand, and `track` is repeated four times. The rule of thumb: a set of variants should be *mutually exclusive* facts. Things that vary independently are separate fields (or separate small machines). Things that share data under a common condition become a parent variant with a nested enum.
 
@@ -1012,6 +1059,8 @@ fn main() {
     println!("{v:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s06_quiz_nested_or_pattern`
 
 - **A.** Compile error: a binding cannot appear in both alternatives of an or-pattern
 - **B.** Prints `[None, Some(3), Some(7)]`
@@ -1061,6 +1110,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s07_quiz_future_sizes`
+
 - **A.** Both are over 1024 bytes: every local of an async fn is stored in the future
 - **B.** `held` is over 1024 bytes, `dropped` is a few bytes
 - **C.** Both are a few bytes: arrays live on the stack of whoever calls `poll`
@@ -1095,6 +1146,8 @@ fn main() {
     println!("big_arg: {}", size_of_val(&big_arg([0; 256])));
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s07_future_size_edge_cases`
 
 ```text
 no_await: 1
@@ -1182,6 +1235,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s07_hand_written_future`
+
 ```text
 (5, 2)
 (5, 2)
@@ -1232,6 +1287,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s07_iterator_state_machines`
+
 ```text
 [0, 1, 1, 2, 3, 5, 8, 13]
 [0, 1, 1, 2, 3, 5, 8, 13]
@@ -1258,6 +1315,8 @@ fn main() {
     println!("{seq:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s07_quiz_from_fn_option_state`
 
 - **A.** `[6, 3, 10, 5, 16, 8, 4, 2]`
 - **B.** `[6, 3, 10, 5, 16, 8, 4, 2, 1]`
@@ -1334,6 +1393,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s08_table_driven_tests`
+
 ```text
 7 transitions ok
 ```
@@ -1392,7 +1453,9 @@ fn main() {
 }
 ```
 
-```rust
+▶ Run: `cargo run -p patterns-06-state --example s08_log_at_choke_point`
+
+```text
 Idle => Connecting { attempt: 1 }
 Connecting { attempt: 2 } => Connected { peer: "10.0.0.7" }
   ignored Dial in Connected { peer: "10.0.0.7" }
@@ -1434,6 +1497,8 @@ impl ConnState {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s08_illegal_states_unrepresentable`
+
 With the flags version, every method has to re-check that `connected` and `socket.is_some()` agree, and tests have to cover the combinations that "can't happen". With the enum, a connected state without a socket cannot be constructed, so there is nothing to test. When you find yourself writing `bool` plus `Option` plus a comment explaining which combinations are legal, that is an enum waiting to be extracted.
 
 **Quiz:** A test compares two states. What happens?
@@ -1446,6 +1511,8 @@ fn main() {
     assert_eq!(S::A, S::B);
 }
 ```
+
+▶ Must fail with E0277: [snippets/s08_quiz_assert_eq_needs_debug.rs](snippets/s08_quiz_assert_eq_needs_debug.rs)
 
 - **A.** Panics: assertion `left == right` failed
 - **B.** error[E0277]: `S` doesn't implement `Debug`
@@ -1476,6 +1543,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-06-state --example s08_quiz_discriminant`
+
 - **A.** Compile error: `S` does not implement `PartialEq`
 - **B.** `false false`
 - **C.** `true false`
@@ -1493,9 +1562,16 @@ Right. `discriminant` returns a `Discriminant<S>`, which implements `PartialEq` 
 
 ## Exercises
 
+The exercises are real code. Each one is a module in [`src/exercises.rs`](src/exercises.rs) with `todo!()` bodies; [`tests/exercises.rs`](tests/exercises.rs) holds the tests.
+
+- Work in `src/exercises.rs` and check with `cargo test -p patterns-06-state` (all exercise tests fail until you fill in the stubs).
+- Reference solutions are in [`src/solutions.rs`](src/solutions.rs): `cargo test -p patterns-06-state --features solutions` runs the same tests against them.
+
 ### 1. Traffic light [Level 1]
 
 Write `enum Light { Red, Green, Yellow }` with `fn next(self) -> Light` (Red to Green to Yellow to Red) and `fn seconds(&self) -> u32` (30, 25, 5). Then write `fn schedule(start: Light, steps: usize) -> Vec<(Light, u32)>` that returns each state visited with its duration, starting with `start`. Use no wildcard arms.
+
+Work in module `ex1_traffic_light` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1507,16 +1583,21 @@ Derive `Debug, Clone, Copy, PartialEq` so the light can be copied into the vecto
 <details>
 <summary>Show solution</summary>
 
+This is module `ex1_traffic_light` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex1_traffic_light` in src/solutions.rs, which `cargo test -p patterns-06-state --features solutions` checks -->
 ```rust
+/// The three lights, in the order Red, Green, Yellow.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Light {
+pub enum Light {
     Red,
     Green,
     Yellow,
 }
 
 impl Light {
-    fn next(self) -> Light {
+    /// Red to Green to Yellow to Red. No wildcard arms.
+    pub fn next(self) -> Light {
         match self {
             Light::Red => Light::Green,
             Light::Green => Light::Yellow,
@@ -1524,7 +1605,8 @@ impl Light {
         }
     }
 
-    fn seconds(&self) -> u32 {
+    /// How long the light stays on: Red 30, Green 25, Yellow 5.
+    pub fn seconds(&self) -> u32 {
         match self {
             Light::Red => 30,
             Light::Green => 25,
@@ -1533,23 +1615,12 @@ impl Light {
     }
 }
 
-fn schedule(start: Light, steps: usize) -> Vec<(Light, u32)> {
+/// Each state visited, with its duration, starting with `start`.
+pub fn schedule(start: Light, steps: usize) -> Vec<(Light, u32)> {
     std::iter::successors(Some(start), |l| Some(l.next()))
         .take(steps)
         .map(|l| (l, l.seconds()))
         .collect()
-}
-
-fn main() {
-    assert_eq!(Light::Yellow.next(), Light::Red);
-    let s = schedule(Light::Green, 4);
-    assert_eq!(
-        s,
-        vec![(Light::Green, 25), (Light::Yellow, 5), (Light::Red, 30), (Light::Green, 25)]
-    );
-    let cycle: u32 = schedule(Light::Red, 3).iter().map(|&(_, t)| t).sum();
-    assert_eq!(cycle, 60);
-    println!("ok");
 }
 ```
 
@@ -1559,7 +1630,9 @@ Because there are no wildcards, adding `FlashingRed` would make both `next` and 
 
 ### 2. Vending machine with rejected events [Level 2]
 
-States: `Idle`, `HasMoney { cents: u32 }`, `Vending { change: u32 }`. Events: `Insert(u32)`, `Select { price: u32 }`, `Take`, `Cancel`. Implement `fn next(self, ev: Event) -> Result<State, Rejected>` where `Rejected { state: State, event: Event }` gives the unchanged state back. Rules: inserting money from Idle or HasMoney adds to the balance; selecting with enough money goes to Vending with the change; selecting without enough money is rejected; Cancel from HasMoney returns to Idle; Take from Vending returns to Idle. Everything else is rejected. Replay a script with `try_fold`.
+States: `Idle`, `HasMoney { cents: u32 }`, `Vending { change: u32 }`. Events: `Insert(u32)`, `Select { price: u32 }`, `Take`, `Cancel`. Implement `fn next(self, ev: Event) -> Result<State, Rejected>` where `Rejected { state: State, event: Event }` gives the unchanged state back. Rules: inserting money from Idle or HasMoney adds to the balance; selecting with enough money goes to Vending with the change; selecting without enough money is rejected; Cancel from HasMoney returns to Idle; Take from Vending returns to Idle. Everything else is rejected. Replay a script with `try_fold`. The module also has `fn replay(start: State, script: &[Event]) -> Result<State, Rejected>` for the `try_fold` replay.
+
+Work in module `ex2_vending` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1571,35 +1644,44 @@ Match on `(self, ev)`. Use a guard `if cents >= price` on one arm and let the in
 <details>
 <summary>Show solution</summary>
 
+This is module `ex2_vending` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex2_vending` in src/solutions.rs, which `cargo test -p patterns-06-state --features solutions` checks -->
 ```rust
 #[derive(Debug, Clone, PartialEq)]
-enum State {
+pub enum State {
     Idle,
     HasMoney { cents: u32 },
     Vending { change: u32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Event {
+pub enum Event {
     Insert(u32),
     Select { price: u32 },
     Take,
     Cancel,
 }
 
+/// A rejected event, with the unchanged state handed back.
 #[derive(Debug, PartialEq)]
-struct Rejected {
-    state: State,
-    event: Event,
+pub struct Rejected {
+    pub state: State,
+    pub event: Event,
 }
 
 impl State {
-    fn next(self, ev: Event) -> Result<State, Rejected> {
+    /// One transition. Invalid events give the state back inside `Rejected`.
+    pub fn next(self, ev: Event) -> Result<State, Rejected> {
         match (self, ev) {
             (State::Idle, Event::Insert(c)) => Ok(State::HasMoney { cents: c }),
-            (State::HasMoney { cents }, Event::Insert(c)) => Ok(State::HasMoney { cents: cents + c }),
+            (State::HasMoney { cents }, Event::Insert(c)) => {
+                Ok(State::HasMoney { cents: cents + c })
+            }
             (State::HasMoney { cents }, Event::Select { price }) if cents >= price => {
-                Ok(State::Vending { change: cents - price })
+                Ok(State::Vending {
+                    change: cents - price,
+                })
             }
             (State::HasMoney { .. }, Event::Cancel) => Ok(State::Idle),
             (State::Vending { .. }, Event::Take) => Ok(State::Idle),
@@ -1608,41 +1690,21 @@ impl State {
     }
 }
 
-fn main() {
-    use Event::*;
-    // happy path
-    let r = [Insert(100), Insert(50), Select { price: 120 }]
-        .into_iter()
-        .try_fold(State::Idle, State::next);
-    assert_eq!(r, Ok(State::Vending { change: 30 }));
-
-    // not enough money: rejected, balance intact
-    let r = State::HasMoney { cents: 50 }.next(Select { price: 120 });
-    assert_eq!(
-        r,
-        Err(Rejected { state: State::HasMoney { cents: 50 }, event: Select { price: 120 } })
-    );
-
-    // recovering from a rejection keeps going
-    let mut s = State::Idle;
-    for ev in [Take, Insert(200), Select { price: 150 }, Cancel, Take] {
-        s = match s.next(ev) {
-            Ok(next) => next,
-            Err(Rejected { state, .. }) => state,
-        };
-    }
-    assert_eq!(s, State::Idle);
-    println!("ok");
+/// Replay a script from `start` with `try_fold`, stopping at the first rejected event.
+pub fn replay(start: State, script: &[Event]) -> Result<State, Rejected> {
+    script.iter().copied().try_fold(start, State::next)
 }
 ```
 
-The rejected `Cancel` while vending and the rejected `Take` while idle both hand the state back, so the loop can carry on. The guard plus catch-all means "not enough money" needs no arm of its own; if you want a distinct error for it, add an arm before the catch-all that returns a richer error type.
+In the `recovering_from_rejections` test, the rejected `Cancel` while vending and the rejected `Take` while idle both hand the state back, so the loop can carry on. The guard plus catch-all means "not enough money" needs no arm of its own; if you want a distinct error for it, add an arm before the catch-all that returns a richer error type.
 
 </details>
 
 ### 3. Download job through &mut self [Level 3]
 
-A `Job { state: Dl, retries: u32 }` holds `enum Dl { Queued { url: String }, Running { url: String, bytes: u64 }, Done { url: String, bytes: u64 }, Failed { url: String, error: String } }`. Implement `fn on(&mut self, p: Progress)` for `enum Progress { Start, Chunk(u64), Finish, Error(String), Retry }`: Start moves Queued to Running at 0 bytes, Chunk adds bytes while Running, Finish moves Running to Done, Error moves Running to Failed, Retry moves Failed back to Queued and increments `retries`. Other combinations leave the state alone. The `url` must be moved between states, never cloned.
+A `Job { state: Dl, retries: u32 }` holds `enum Dl { Queued { url: String }, Running { url: String, bytes: u64 }, Done { url: String, bytes: u64 }, Failed { url: String, error: String } }`. Implement `fn on(&mut self, p: Progress)` for `enum Progress { Start, Chunk(u64), Finish, Error(String), Retry }`: Start moves Queued to Running at 0 bytes, Chunk adds bytes while Running, Finish moves Running to Done, Error moves Running to Failed, Retry moves Failed back to Queued and increments `retries`. Other combinations leave the state alone. The `url` must be moved between states, never cloned. `Job::new(url)` is provided and builds a queued job.
+
+Work in module `ex3_download` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1654,20 +1716,36 @@ A `Job { state: Dl, retries: u32 }` holds `enum Dl { Queued { url: String }, Run
 <details>
 <summary>Show solution</summary>
 
+This is module `ex3_download` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex3_download` in src/solutions.rs, which `cargo test -p patterns-06-state --features solutions` checks -->
 ```rust
 use std::mem;
 
 #[derive(Debug, Default, PartialEq)]
-enum Dl {
-    Queued { url: String },
-    Running { url: String, bytes: u64 },
-    Done { url: String, bytes: u64 },
-    Failed { url: String, error: String },
+pub enum Dl {
+    Queued {
+        url: String,
+    },
+    Running {
+        url: String,
+        bytes: u64,
+    },
+    Done {
+        url: String,
+        bytes: u64,
+    },
+    Failed {
+        url: String,
+        error: String,
+    },
+    /// Only visible if a transition panics (the `mem::take` placeholder).
     #[default]
-    Poisoned, // only visible if a transition panics
+    Poisoned,
 }
 
-enum Progress {
+#[derive(Debug)]
+pub enum Progress {
     Start,
     Chunk(u64),
     Finish,
@@ -1675,16 +1753,31 @@ enum Progress {
     Retry,
 }
 
-struct Job {
-    state: Dl,
-    retries: u32,
+#[derive(Debug)]
+pub struct Job {
+    pub state: Dl,
+    pub retries: u32,
 }
 
 impl Job {
-    fn on(&mut self, p: Progress) {
+    /// A queued job with no retries yet.
+    pub fn new(url: &str) -> Job {
+        Job {
+            state: Dl::Queued {
+                url: url.to_string(),
+            },
+            retries: 0,
+        }
+    }
+
+    /// Apply one progress event. The `url` is moved between states, never cloned.
+    pub fn on(&mut self, p: Progress) {
         self.state = match (mem::take(&mut self.state), p) {
             (Dl::Queued { url }, Progress::Start) => Dl::Running { url, bytes: 0 },
-            (Dl::Running { url, bytes }, Progress::Chunk(n)) => Dl::Running { url, bytes: bytes + n },
+            (Dl::Running { url, bytes }, Progress::Chunk(n)) => Dl::Running {
+                url,
+                bytes: bytes + n,
+            },
             (Dl::Running { url, bytes }, Progress::Finish) => Dl::Done { url, bytes },
             (Dl::Running { url, .. }, Progress::Error(error)) => Dl::Failed { url, error },
             (Dl::Failed { url, .. }, Progress::Retry) => {
@@ -1694,31 +1787,6 @@ impl Job {
             (unchanged, _) => unchanged,
         };
     }
-}
-
-fn main() {
-    let mut job = Job { state: Dl::Queued { url: "https://example.com/a.bin".into() }, retries: 0 };
-    job.on(Progress::Start);
-    job.on(Progress::Chunk(400));
-    job.on(Progress::Error("timeout".into()));
-    assert_eq!(
-        job.state,
-        Dl::Failed { url: "https://example.com/a.bin".into(), error: "timeout".into() }
-    );
-
-    job.on(Progress::Chunk(1)); // ignored while failed
-    job.on(Progress::Retry);
-    assert_eq!(job.retries, 1);
-    assert_eq!(job.state, Dl::Queued { url: "https://example.com/a.bin".into() });
-
-    job.on(Progress::Start);
-    job.on(Progress::Chunk(700));
-    job.on(Progress::Chunk(300));
-    job.on(Progress::Finish);
-    job.on(Progress::Retry); // ignored when done
-    assert_eq!(job.state, Dl::Done { url: "https://example.com/a.bin".into(), bytes: 1000 });
-    assert_eq!(job.retries, 1);
-    println!("ok");
 }
 ```
 
@@ -1730,6 +1798,7 @@ fn main() {
 
 Given the leaf future `Delay { remaining: u32, value: u32 }` (returns `Pending` `remaining` times, waking itself each time, then `Ready(value)`), write an enum `Chain` implementing `Future<Output = u32>` that behaves like
 
+<!-- not checked: uses `Delay` from the exercise; the same function is `chain()` in src/solutions.rs, run by the tests -->
 ```rust
 async fn chain() -> u32 {
     let a = Delay::new(2, 3).await;
@@ -1738,32 +1807,37 @@ async fn chain() -> u32 {
 }
 ```
 
-Show with a counting `block_on` (built on `Waker::noop()`) that your `Chain` and the real `async fn` produce the same output in the same number of polls, and that `Chain` panics if polled after completion.
+Show with a counting `block_on` (built on `Waker::noop()`) that your `Chain` and the real `async fn` produce the same output in the same number of polls, and that `Chain` panics if polled after completion. `Delay` is provided. In the crate, `Chain`, `chain` and `block_on` are all yours to write; the tests compare them.
+
+Work in module `ex4_chain` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
 
-Variants: `Start`, `First { fut: Delay }`, `Second { a: u32, fut: Delay }`, `Done`. In `poll`, loop over `mem::replace(&mut *self, Chain::Done)`; on `Pending`, put the variant back and return. `Delay` only has `u32` fields, so it and `Chain` are `Unpin` and `Pin::new(&mut fut).poll(cx)` works. To check the panic without noisy output, use `std::panic::catch_unwind` after setting a silent hook with `std::panic::set_hook(Box::new(|_| {}))`.
+Variants: `Start`, `First { fut: Delay }`, `Second { a: u32, fut: Delay }`, `Done`. In `poll`, loop over `mem::replace(&mut *self, Chain::Done)`; on `Pending`, put the variant back and return. `Delay` only has `u32` fields, so it and `Chain` are `Unpin` and `Pin::new(&mut fut).poll(cx)` works. The panic message must contain "polled after completion": the test uses `#[should_panic(expected = "polled after completion")]`. (Outside a test, `std::panic::catch_unwind` checks a panic, and `std::panic::set_hook(Box::new(|_| {}))` silences its message.)
 
 </details>
 
 <details>
 <summary>Show solution</summary>
 
+This is module `ex4_chain` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex4_chain` in src/solutions.rs, which `cargo test -p patterns-06-state --features solutions` checks -->
 ```rust
 use std::future::Future;
 use std::mem;
-use std::panic::{self, AssertUnwindSafe};
-use std::pin::{pin, Pin};
+use std::pin::{Pin, pin};
 use std::task::{Context, Poll, Waker};
 
-struct Delay {
+/// Leaf future: `Pending` `remaining` times (waking itself each time), then `Ready(value)`.
+pub struct Delay {
     remaining: u32,
     value: u32,
 }
 
 impl Delay {
-    fn new(remaining: u32, value: u32) -> Self {
+    pub fn new(remaining: u32, value: u32) -> Self {
         Delay { remaining, value }
     }
 }
@@ -1781,7 +1855,8 @@ impl Future for Delay {
     }
 }
 
-enum Chain {
+/// The state machine of `chain()`, written by hand.
+pub enum Chain {
     Start,
     First { fut: Delay },
     Second { a: u32, fut: Delay },
@@ -1793,9 +1868,18 @@ impl Future for Chain {
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<u32> {
         loop {
             match mem::replace(&mut *self, Chain::Done) {
-                Chain::Start => *self = Chain::First { fut: Delay::new(2, 3) },
+                Chain::Start => {
+                    *self = Chain::First {
+                        fut: Delay::new(2, 3),
+                    }
+                }
                 Chain::First { mut fut } => match Pin::new(&mut fut).poll(cx) {
-                    Poll::Ready(a) => *self = Chain::Second { a, fut: Delay::new(1, a + 4) },
+                    Poll::Ready(a) => {
+                        *self = Chain::Second {
+                            a,
+                            fut: Delay::new(1, a + 4),
+                        }
+                    }
                     Poll::Pending => {
                         *self = Chain::First { fut };
                         return Poll::Pending;
@@ -1814,13 +1898,16 @@ impl Future for Chain {
     }
 }
 
-async fn chain() -> u32 {
+/// The compiler-generated version, for comparison.
+pub async fn chain() -> u32 {
     let a = Delay::new(2, 3).await;
     let b = Delay::new(1, a + 4).await;
     a * b
 }
 
-fn block_on<F: Future>(fut: F) -> (F::Output, u32) {
+/// Busy-poll `fut` to completion with `Waker::noop()`.
+/// Returns the output and how many times `poll` was called.
+pub fn block_on<F: Future>(fut: F) -> (F::Output, u32) {
     let mut fut = pin!(fut);
     let mut cx = Context::from_waker(Waker::noop());
     let mut polls = 0;
@@ -1830,23 +1917,6 @@ fn block_on<F: Future>(fut: F) -> (F::Output, u32) {
             return (v, polls);
         }
     }
-}
-
-fn main() {
-    let by_hand = block_on(Chain::Start);
-    let generated = block_on(chain());
-    assert_eq!(by_hand, (21, 4));
-    assert_eq!(by_hand, generated);
-
-    // polling a finished Chain hits the Done arm
-    let mut c = Chain::Start;
-    let mut cx = Context::from_waker(Waker::noop());
-    while Pin::new(&mut c).poll(&mut cx).is_pending() {}
-    panic::set_hook(Box::new(|_| {}));
-    let again = panic::catch_unwind(AssertUnwindSafe(|| Pin::new(&mut c).poll(&mut cx)));
-    let _ = panic::take_hook();
-    assert!(again.is_err());
-    println!("ok");
 }
 ```
 
@@ -1911,6 +1981,8 @@ fn main() {
     println!("{u:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-06-state --example s10_quiz_statement_form_replace`
 
 - **A.** `Done`
 - **B.** `Poisoned`

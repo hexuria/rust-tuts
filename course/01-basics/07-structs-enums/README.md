@@ -2,9 +2,17 @@
 
 # Structs, enums and pattern matching
 
-Product types, sum types, and the pattern language that takes them apart. By the end you should be able to model a domain so that invalid states don't compile. Every snippet targets the 2021 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+Product types, sum types, and the pattern language that takes them apart. By the end you should be able to model a domain so that invalid states don't compile. Every code block is backed by a file in this crate that is checked with rustc 1.97 on the 2024 edition; you can also paste any of them into the [Rust Playground](https://play.rust-lang.org/).
 
 **Sections:** [1 · Defining structs](#s1) · [2 · impl & receivers](#s2) · [3 · Derives & newtypes](#s3) · [4 · Enums with data](#s4) · [5 · match](#s5) · [6 · Destructuring & binding modes](#s6) · [7 · if let, let-else, matches!](#s7) · [8 · Modelling state](#s8) · [Exercises](#ex) · [Cheat sheet](#recap)
+
+## How to use this lesson
+
+- Every runnable code block is an example in [`examples/`](examples/). The line under each block gives the command, for example `cargo run -p basics-07-structs-enums --example s01_struct_shapes`.
+- Every block that is meant to fail to compile is a file in [`snippets/`](snippets/) whose header names the error it must produce. To see the full compiler message, run `rustc --edition 2024 snippets/<name>.rs`.
+- Quiz answers link to the file that proves them, so open the answer first.
+- The exercises are in [`src/exercises.rs`](src/exercises.rs). Run `cargo test -p basics-07-structs-enums` until it passes. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p basics-07-structs-enums --features solutions`).
+- `cargo xtask check course/01-basics/07-structs-enums` checks every example, snippet and test of this lesson.
 
 <a id="s1"></a>
 
@@ -30,7 +38,10 @@ fn build_user(username: String, email: String) -> User {
 let black = Rgb(0, 0, 0);
 let Rgb(r, g, b) = black;     // tuple structs destructure like tuples
 let _m = Marker;              // the type name is also its only value
+println!("{r} {g} {b}, size of Marker: {}", std::mem::size_of::<Marker>()); // 0 0 0, size of Marker: 0
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s01_struct_shapes`
 
 Mutability belongs to the *binding*, not to individual fields: either the whole `let mut u` is mutable or none of it is. Fields are private outside the defining module unless marked `pub`, which is why library structs usually come with a constructor function.
 
@@ -50,6 +61,10 @@ println!("{}", u1.active);    // ok: bool is Copy
 //   error[E0382]: borrow of partially moved value: `u1`
 ```
 
+▶ Run: `cargo run -p basics-07-structs-enums --example s01_struct_update`
+
+▶ The two commented-out lines must fail with E0382: [snippets/s01_moved_field.rs](snippets/s01_moved_field.rs), [snippets/s01_partially_moved_whole.rs](snippets/s01_partially_moved_whole.rs)
+
 > `u1` is now **partially moved**. You can still use its unmoved fields individually, but not `u1` as a whole (no passing it, printing it, or calling a `&self` method on it). If you need both values intact, write `..u1.clone()`. The common idiom `..Default::default()` is safe because the base is a temporary.
 
 **Quiz:** After `let u2 = User { email: String::from("crab@rust.dev"), ..u1 };`, which line compiles?
@@ -63,7 +78,9 @@ println!("{}", u1.active);    // ok: bool is Copy
 
 **B.** `println!("{}", u1.email);`
 
-Right. Only the fields taken from `..u1` move, and `email` was supplied explicitly, so `u1.email` is untouched. `u1.username` moved into `u2`, and using `u1` whole is E0382 "partially moved value".
+Right. Only the fields taken from `..u1` move, and `email` was supplied explicitly, so `u1.email` is untouched. `u1.username` moved into `u2` (A is E0382, "borrow of moved value: `u1.username`"), and moving `u1` whole (C) is E0382, "use of partially moved value: `u1`".
+
+▶ Option A must fail with E0382: [snippets/s01_moved_field.rs](snippets/s01_moved_field.rs). Option C must fail with E0382: [snippets/quiz_s01_partially_moved_whole_moved.rs](snippets/quiz_s01_partially_moved_whole_moved.rs)
 
 </details>
 
@@ -83,7 +100,9 @@ println!("{:?} {:?}", p1, p2);
 
 **A.** Yes: `P3 { x: 1, y: 2, z: 3 } P3 { x: 1, y: 2, z: 9 }`
 
-Right. Struct update moves or copies field by field. Every field taken from `p1` is an `i32`, which is Copy, so nothing moves and `p1` stays fully usable.
+Right. Struct update moves or copies field by field. Every field taken from `p1` is an `i32`, which is Copy, so nothing moves and `p1` stays fully usable. (Here `P3` is Copy too, but the same holds for a non-Copy struct whose taken fields are all Copy.)
+
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s01_copy_fields_update`
 
 </details>
 
@@ -91,7 +110,7 @@ Right. Struct update moves or copies field by field. Every field taken from `p1`
 
 - Struct update is field-wise move, not clone. Watch for `String`, `Vec`, `Box` fields.
 - You can't mark one field `mut`; use interior mutability (`Cell`, `RefCell`) if you really need that.
-- A unit struct `Marker` and a struct with no fields `Marker {}` are different declarations; the first is constructed as `Marker`, the second as `Marker {}`.
+- A unit struct `struct Marker;` and an empty braced struct `struct Empty {}` are different declarations. The unit struct also defines a constant named `Marker`, so you can write `Marker` (or `Marker {}`). The braced one defines only the type, so it must be built as `Empty {}`; a bare `Empty` is E0423 ([snippets/s01_empty_braces_not_a_value.rs](snippets/s01_empty_braces_not_a_value.rs); both shapes run in `cargo run -p basics-07-structs-enums --example s01_unit_vs_empty_braces`).
 
 <a id="s2"></a>
 
@@ -116,7 +135,10 @@ c.bump();                     // auto-ref: same as Counter::bump(&mut c)
 Counter::bump(&mut c);       // fully qualified call, identical meaning
 println!("{}", c.get());      // 2
 let name = c.into_name();     // c is moved; it can't be used after this
+println!("{name}");           // hits
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s02_counter_receivers`
 
 The three receivers are shorthand: `&self` is `self: &Self`, `&mut self` is `self: &mut Self`, `self` is `self: Self`. Method-call syntax automatically adds `&`, `&mut` or `*` to make the receiver fit, which is why there is no `->` operator in Rust.
 
@@ -140,6 +162,8 @@ c.bump();
 
 Right. Auto-ref inserts `&mut c`, and you can only take `&mut` of a `mut` binding. The fix is `let mut c`.
 
+▶ Must fail with E0596: [snippets/quiz_s02_bump_immutable.rs](snippets/quiz_s02_bump_immutable.rs)
+
 </details>
 
 **Quiz:** What happens?
@@ -159,7 +183,9 @@ println!("{} {}", n, c.get());
 
 **B.** error[E0382]: borrow of moved value: `c`
 
-Right. `into_name(self)` takes `c` by value, so `c` is moved into the call. Calling `get` afterwards needs `&c`, which is E0382.
+Right. `into_name(self)` takes `c` by value, so `c` is moved into the call. Calling `get` afterwards needs `&c`, which is E0382. (rustc also warns that `c` does not need to be `mut`.)
+
+▶ Must fail with E0382: [snippets/quiz_s02_use_after_into_name.rs](snippets/quiz_s02_use_after_into_name.rs)
 
 </details>
 
@@ -167,7 +193,7 @@ Right. `into_name(self)` takes `c` by value, so `c` is moved into the call. Call
 
 - Returning `&mut self` from setters enables chaining, but returning `Self` (taking `self`) is the usual builder style; don't mix them in one builder.
 - `Self` also works in patterns and expressions: `Self { name, .. }`, `Self::Variant` for enums.
-- Calling a `&mut self` method while you hold a `&` to a field (for example, iterating `&self.items` and calling `self.bump()` inside) is E0502. Restructure so the borrows don't overlap.
+- Calling a `&mut self` method while you hold a `&` to a field (for example, iterating `&self.items` and calling `self.bump()` inside) is E0502 ([snippets/s02_mut_method_while_iterating_field.rs](snippets/s02_mut_method_while_iterating_field.rs)). Restructure so the borrows don't overlap.
 
 <a id="s3"></a>
 
@@ -192,20 +218,25 @@ println!("{:?}", Counter::default()); // Counter { name: "", count: 0 }
 let v = dbg!(c.count + 1);     // prints "[src/main.rs:L:C] c.count + 1 = 3" to stderr, returns 3
 ```
 
+▶ Run: `cargo run -p basics-07-structs-enums --example s03_derives` (the `dbg!` line shows the example's own path)
+
 - **Debug** powers `{:?}` and `{:#?}`. User-facing `{}` needs a hand-written `Display` impl; it can't be derived.
-- **Clone** requires every field to be Clone. **Copy** additionally requires Clone and all-Copy fields; deriving Copy on a struct with a `String` is E0204.
-- **PartialEq** compares fields in order; for enums, the variant first, then its fields. Without it, `a == b` is E0369.
-- **Default** requires every field to be Default. For an enum, mark one unit variant `#[default]`; omitting it is E0665.
+- **Clone** requires every field to be Clone. **Copy** additionally requires Clone and all-Copy fields; deriving Copy on a struct with a `String` is E0204 ([snippets/s03_copy_with_string_field.rs](snippets/s03_copy_with_string_field.rs)).
+- **PartialEq** compares fields in order; for enums, the variant first, then its fields. Without it, `a == b` is E0369 ([snippets/s03_eq_without_partialeq.rs](snippets/s03_eq_without_partialeq.rs)).
+- **Default** requires every field to be Default. For an enum, mark one unit variant `#[default]`; omitting it is E0665 ([snippets/s03_default_enum_without_attr.rs](snippets/s03_default_enum_without_attr.rs)).
 
 ```rust
 #[derive(Debug, Default)]
 struct Config { verbose: bool, retries: u32, name: String }
 let cfg = Config { retries: 3, ..Default::default() };
-// Config { verbose: false, retries: 3, name: "" }
+println!("{cfg:?}");                   // Config { verbose: false, retries: 3, name: "" }
 
 #[derive(Debug, Default)]
 enum Level { #[default] Low, High }
+println!("{:?}", Level::default());    // Low
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s03_default_config`
 
 ### The newtype pattern
 
@@ -231,20 +262,31 @@ impl std::fmt::Display for Lines {
         write!(f, "[{}]", self.0.join(", "))
     }
 }
+println!("{}", Lines(vec!["a".into(), "b".into()])); // [a, b]
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s03_newtypes`
 
 **Quiz:** Which output does `println!("{:#?}", Some(Level::High))` produce?
 
 - **A.** `Some(High)`
-- **B.** `Some(` / ` High,` / `)` on three lines
+- **B.** `Some(`, then `High,` indented, then `)`, on three lines
 - **C.** `Some(Level::High)`
 
 <details>
 <summary>Answer</summary>
 
-**B.** `Some(` / ` High,` / `)` on three lines
+**B.** `Some(`, then `High,` indented, then `)`, on three lines
 
-Right. The alternate flag `#` puts each field of every tuple-like or struct-like value on its own indented line with a trailing comma, even for a single field. Debug prints the variant name without the enum path.
+Right. The alternate flag `#` puts each field of every tuple-like or struct-like value on its own indented line (four spaces) with a trailing comma, even for a single field. Debug prints the variant name without the enum path:
+
+```text
+Some(
+    High,
+)
+```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s03_pretty_debug_option`
 
 </details>
 
@@ -261,12 +303,14 @@ Right. The alternate flag `#` puts each field of every tuple-like or struct-like
 
 Right. That is the point of a newtype: `Meters` and `f64` are distinct types. Unwrap explicitly with `.0`, or implement `From` for a deliberate conversion.
 
+▶ Must fail with E0308: [snippets/quiz_s03_newtype_is_distinct.rs](snippets/quiz_s03_newtype_is_distinct.rs)
+
 </details>
 
 ### Pitfalls
 
 - `derive(Clone)` on a generic `struct W<T>` adds a `T: Clone` bound, even if the field is `Rc<T>` or `PhantomData<T>`. Write the impl by hand when that bound is wrong.
-- Derived `PartialEq` on a struct containing `f64` can't also derive `Eq` (NaN != NaN), so it can't be a `HashMap` key.
+- Derived `PartialEq` on a struct containing `f64` can't also derive `Eq` (NaN != NaN; trying is E0277, `f64: Eq` is not satisfied, see [snippets/s03_eq_with_f64_field.rs](snippets/s03_eq_with_f64_field.rs)), so it can't be a `HashMap` key.
 - Implementing `Deref` on a newtype to "inherit" the inner methods works but erases the type safety you wanted; prefer forwarding the few methods you need.
 
 <a id="s4"></a>
@@ -298,11 +342,14 @@ impl Message {
 let m = Message::ChangeColor(255, 128, 0);
 println!("{}", m.describe());   // color #ff8000
 let w = Message::Write;          // tuple variants are also constructor functions: fn(String) -> Message
+println!("{}", w(String::from("hi")).describe()); // write "hi"
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s04_message_enum`
 
 Memory: an enum is as large as its largest variant plus room for the tag, rounded for alignment. The compiler uses *niches* (bit patterns a field can never hold) to hide the tag when possible. The best-known case is that `Option<Box<T>>`, `Option<&T>` and `Option<NonZeroU32>` are the same size as the inner type, because `None` is stored as the null or zero value.
 
-> Variants are **not types**. You can't write `fn f(m: Message::Move)` (that is E0573, "expected type, found variant"). If you need to pass around one variant's data on its own, give it a struct: `Move(MoveData)`.
+> Variants are **not types**. You can't write `fn f(m: Message::Move)` (that is E0573, "expected type, found variant"; see [snippets/quiz_s04_variant_is_not_a_type.rs](snippets/quiz_s04_variant_is_not_a_type.rs)). If you need to pass around one variant's data on its own, give it a struct: `Move(MoveData)`.
 
 **Quiz:** On a 64-bit target, what is `std::mem::size_of::<Option<Box<i32>>>()`?
 
@@ -315,7 +362,9 @@ Memory: an enum is as large as its largest variant plus room for the tag, rounde
 
 **A.** 8
 
-Right. A `Box` can never be null, so `None` uses the null pointer as its representation. This niche optimisation is guaranteed for `Box`, references, `NonNull` and the `NonZero*` integers.
+Right. A `Box` can never be null, so `None` uses the null pointer as its representation. This niche optimisation is guaranteed for `Box`, references, `NonNull` and the `NonZero*` integers. By contrast, `Option<u32>` is 8 bytes: every `u32` bit pattern is a valid value, so the tag needs its own room.
+
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s04_niche_sizes` (prints 8, 8, 4, 8 on a 64-bit target)
 
 </details>
 
@@ -331,12 +380,14 @@ Right. A `Box` can never be null, so `None` uses the null pointer as its represe
 
 Right. Variants are constructors and patterns, not types. Take a `Message` and match, or extract the payload into its own struct type.
 
+▶ Must fail with E0573: [snippets/quiz_s04_variant_is_not_a_type.rs](snippets/quiz_s04_variant_is_not_a_type.rs)
+
 </details>
 
 ### Pitfalls
 
 - One huge variant bloats every value of the enum. Box the large payload (`Big(Box<Huge>)`); Clippy's `large_enum_variant` lint flags this.
-- C-like enums can have explicit discriminants and be cast with `as` (`Color::Red as u8`), but casting an integer back to an enum is not allowed; write a `TryFrom` impl.
+- C-like enums can have explicit discriminants and be cast with `as` (`Color::Red as u8`), but casting an integer back to an enum is not allowed (E0605, "non-primitive cast", see [snippets/s04_int_to_enum_cast.rs](snippets/s04_int_to_enum_cast.rs)); write a `TryFrom` impl.
 - Libraries that may add variants later should mark the enum `#[non_exhaustive]`, which forces downstream crates to include a wildcard arm.
 
 <a id="s5"></a>
@@ -347,6 +398,7 @@ Right. Variants are constructors and patterns, not types. Take a `Message` and m
 
 ```rust
 enum Light { Red, Yellow, Green }
+let l = Light::Green;
 match l {
     Light::Red => println!("stop"),
     Light::Yellow => println!("slow"),
@@ -354,7 +406,9 @@ match l {
 // error[E0004]: non-exhaustive patterns: `Light::Green` not covered
 ```
 
-Exhaustiveness also works for integers, `bool`, tuples and nested patterns. A `u8` split as `0..=127` and `128..=255` needs no wildcard.
+▶ Must fail with E0004: [snippets/s05_non_exhaustive_light.rs](snippets/s05_non_exhaustive_light.rs)
+
+Exhaustiveness also works for integers, `bool`, tuples and nested patterns. A `u8` split as `0..=127` and `128..=255` needs no wildcard (`cargo run -p basics-07-structs-enums --example s05_range_patterns`).
 
 ```rust
 fn classify(n: i32) -> &'static str {
@@ -376,6 +430,8 @@ fn age_group(age: u8) -> String {
 }
 // age_group(7) == "child of 7", age_group(15) == "teen of 15", age_group(40) == "adult"
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s05_classify_and_age_group`
 
 Alternatives use `|`: `Light::Red | Light::Yellow => ...`. A guard applies to the whole arm, including every alternative, so `A | B if cond` means `(A | B) if cond`.
 
@@ -399,7 +455,9 @@ fn f(o: Option<i32>) -> i32 {
 
 **B.** error[E0004]: non-exhaustive patterns: `Some(_)` not covered
 
-Right. The compiler doesn't reason about guard conditions, so arms with guards don't count towards exhaustivity (rustc even adds that note). Add `Some(_) => ...` or drop the guard.
+Right. The compiler doesn't reason about guard conditions, so arms with guards don't count towards exhaustivity (rustc even adds the note "match arms with guards don't count towards exhaustivity"). Add `Some(_) => ...` or drop the guard.
+
+▶ Must fail with E0004: [snippets/quiz_s05_guard_not_exhaustive.rs](snippets/quiz_s05_guard_not_exhaustive.rs)
 
 </details>
 
@@ -425,13 +483,17 @@ match n {
 
 Right. A plain identifier in a pattern is a fresh binding that matches anything; it shadows the outer `expected`. To compare against a value, use a guard (`x if x == expected`) or a `const EXPECTED: i32 = 3;`, which patterns do treat as a value.
 
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s05_binding_shadows_value`
+
+▶ Compiles with a warning ("unreachable pattern", plus "unused variable: `expected`"): [snippets/quiz_s05_binding_shadows_value_warns.rs](snippets/quiz_s05_binding_shadows_value_warns.rs)
+
 </details>
 
 ### Pitfalls
 
 - Prefer listing variants over `_` on your own enums: a wildcard means adding a variant later won't produce E0004 where it should.
 - Arm order matters: a broad arm above a narrow one makes the narrow one unreachable (a warning, not an error).
-- Exclusive range patterns `a..b` are only stable since Rust 1.80; `a..=b` works everywhere.
+- Exclusive range patterns `a..b` are stable since Rust 1.80 (`0..10` matches 0 to 9, see the `s05_range_patterns` example). Older code and older compilers use `a..=b`.
 
 <a id="s6"></a>
 
@@ -445,23 +507,28 @@ enum Shape { Circle { center: Point, radius: f64 }, Line(Point, Point) }
 
 let Point { x, y: py } = Point { x: 1, y: 2 };   // rename a field with `field: name`
 let (a, (_, c)) = (1, (2, 3));                 // nested tuples, _ ignores
+println!("{x} {py} {a} {c}");                  // 1 2 1 3
 
+let shape = Shape::Line(Point { x: 0, y: 0 }, Point { x: 3, y: 4 });
 match &shape {
     Shape::Circle { center: Point { x: 0, y: 0 }, radius } => println!("origin circle r={radius}"),
     Shape::Circle { radius, .. } => println!("circle r={radius}"), // .. ignores remaining fields
     Shape::Line(Point { x: x1, y: y1 }, Point { x: x2, y: y2 }) => {
         let len = (((x2 - x1).pow(2) + (y2 - y1).pow(2)) as f64).sqrt();
-        println!("line len={len}");
+        println!("line len={len}");                // line len=5
     }
 }
 
 // Slice patterns
+let v = vec![1, 2, 3];
 match v.as_slice() {
     [] => println!("empty"),
     [one] => println!("one {one}"),
-    [head, rest @ ..] => println!("head {head} rest {rest:?}"), // vec![1,2,3]: head 1 rest [2, 3]
+    [head, rest @ ..] => println!("head {head} rest {rest:?}"), // head 1 rest [2, 3]
 }
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s06_destructuring`
 
 ### Binding modes: move, ref, ref mut, and "match ergonomics"
 
@@ -487,13 +554,16 @@ println!("{:?}", name);    // still owned: Some("Ferris")
 let mut maybe = Some(5);
 if let Some(n) = &mut maybe { *n += 1; }                 // n: &mut i32
 match maybe { Some(ref mut n) => *n *= 10, None => {} } // same, explicit
-// maybe == Some(60)
+println!("{maybe:?}");    // Some(60)
 
 // The reverse: a & pattern dereferences, copying out of a reference.
-if let Some(&first) = v.first() { /* first: i32, not &i32 */ }
+let v = vec![1, 2, 3];
+if let Some(&first) = v.first() { println!("{}", first + 1); } // first: i32, not &i32
 ```
 
-> Modern code mostly uses option 1 (match on `&x` or `&mut x`) and writes `ref` only when matching an owned place. In the 2021 edition, writing `Some(ref s)` against `&name` is accepted but redundant; the 2024 edition rejects it ("cannot explicitly borrow within an implicitly-borrowing pattern").
+▶ Run: `cargo run -p basics-07-structs-enums --example s06_binding_modes`
+
+> Modern code mostly uses option 1 (match on `&x` or `&mut x`) and writes `ref` only when matching an owned place. In the 2024 edition, writing `Some(ref s)` against `&name` is an error, "cannot explicitly borrow within an implicitly-borrowing pattern", and rustc suggests removing the `ref` ([snippets/s06_ref_in_implicitly_borrowing_pattern.rs](snippets/s06_ref_in_implicitly_borrowing_pattern.rs)). The 2021 edition accepted it as redundant.
 
 **Quiz:** In `match &name { Some(s) => ..., None => ... }` with `name: Option<String>`, what is the type of `s`?
 
@@ -507,6 +577,8 @@ if let Some(&first) = v.first() { /* first: i32, not &i32 */ }
 **B.** `&String`
 
 Right. The scrutinee is `&Option<String>`, the pattern `Some(s)` isn't a reference pattern, so the compiler auto-dereferences and sets the default binding mode to `ref`. `&Some(ref s)` is the long-hand it replaces.
+
+▶ Proof by type annotation: `cargo run -p basics-07-structs-enums --example quiz_s06_match_ergonomics_type`
 
 </details>
 
@@ -530,15 +602,17 @@ println!("{:?}", name);
 
 **B.** error[E0382]: borrow of partially moved value: `name`
 
-Right. Matching the owned value binds `s` by move, taking the `String` out of `name`. rustc's help suggests `Some(ref s)`; `match &name` works too.
+Right. Matching the owned value binds `s` by move, taking the `String` out of `name`. rustc's help ("borrow this binding in the pattern to avoid moving the value") suggests `Some(ref s)`; `match &name` works too.
+
+▶ Must fail with E0382: [snippets/quiz_s06_match_moves_out.rs](snippets/quiz_s06_match_moves_out.rs)
 
 </details>
 
 ### Pitfalls
 
-- Matching `self.field` by value inside a `&self` method with a moving binding is E0507 ("cannot move out of ... which is behind a shared reference"). Match `&self.field`.
+- Matching `self.field` by value inside a `&self` method with a moving binding is E0507 ("cannot move out of `self.nickname` as enum variant `Some` which is behind a shared reference", see [snippets/s06_move_out_of_self_field.rs](snippets/s06_move_out_of_self_field.rs)). Match `&self.field`.
 - `_` never binds, so `Some(_)` doesn't move; `Some(_x)` does bind (and move), it just silences the unused warning.
-- `..` may appear only once per tuple or slice pattern; `[a, .., b, .., c]` is ambiguous and rejected.
+- `..` may appear only once per tuple or slice pattern; `[a, .., b, .., c]` is ambiguous and rejected ("`..` can only be used once per slice pattern", [snippets/s06_two_rest_patterns.rs](snippets/s06_two_rest_patterns.rs)).
 
 <a id="s7"></a>
 
@@ -562,11 +636,13 @@ if let Token::Num(n) = t {
 // while let: loop while the pattern matches
 let mut stack = vec![1, 2, 3];
 while let Some(top) = stack.pop() { print!("{top} "); }   // 3 2 1
+println!();
 
 // matches!: pattern test as a bool, guards allowed
 let toks = [Token::Num(1), Token::Plus, Token::Num(2), Token::Eof];
 let ops = toks.iter().filter(|t| matches!(t, Token::Plus | Token::Minus)).count(); // 1
 let even = matches!(t, Token::Num(n) if n % 2 == 0);                         // true
+println!("{ops} {even}");
 
 // let-else: bind on success, else must diverge; bindings live on after
 fn parse_port(s: &str) -> u16 {
@@ -582,13 +658,16 @@ fn first_num(tokens: &[Token]) -> Option<i64> {
 }
 ```
 
-`let-else` (stable since 1.65) flattens the "guard clause" style: extract or bail, then keep going at the outer indentation. The `else` block must have type `!`: `return`, `break`, `continue`, `panic!` and so on. A plain `let` with a refutable pattern, like `let Some(n) = o;`, is E0005.
+▶ Run: `cargo run -p basics-07-structs-enums --example s07_if_let_while_let_matches` (it also asserts the `parse_port` and `first_num` results)
 
-> Chaining conditions as `if let Some(n) = x && n > 40` ("let chains") is **only** available in the 2024 edition; on 2021 it's an error. Use a nested `if`, a guard in `match`, or `matches!` with a guard.
+`let-else` (stable since 1.65) flattens the "guard clause" style: extract or bail, then keep going at the outer indentation. The `else` block must have type `!`: `return`, `break`, `continue`, `panic!` and so on. A plain `let` with a refutable pattern, like `let Some(n) = o;`, is E0005 ([snippets/s07_refutable_let.rs](snippets/s07_refutable_let.rs)); rustc suggests `let...else`.
+
+> Chaining conditions as `if let Some(n) = x && n > 40` ("let chains") works in the 2024 edition, which this course uses (`cargo run -p basics-07-structs-enums --example s07_let_chains`). On older editions it's an error ("let chains are only allowed in Rust 2024 or later"); there, use a nested `if`, a guard in `match`, or `matches!` with a guard.
 
 **Quiz:** What does this produce?
 
 ```rust
+let s = "not a number";
 let Ok(n) = s.parse::<i32>() else {
     println!("bad");
 };
@@ -606,6 +685,8 @@ println!("{n}");
 
 Right. If the else block could finish normally, `n` would be uninitialised after it. The block must have type `!`; rustc reports expected `!`, found `()`, and suggests `return` or `panic!`.
 
+▶ Must fail with E0308: [snippets/quiz_s07_let_else_must_diverge.rs](snippets/quiz_s07_let_else_must_diverge.rs)
+
 </details>
 
 **Quiz:** With `t = Token::Num(42)`, what is `matches!(t, Token::Num(n) if n > 50) || matches!(t, Token::Num(_))`?
@@ -621,13 +702,15 @@ Right. If the else block could finish normally, `n` would be uninitialised after
 
 Right. The first test fails on the guard (42 is not > 50) and the second matches any `Num`. Each `matches!` is self-contained; bindings never escape it.
 
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s07_matches_independent`
+
 </details>
 
 ### Pitfalls
 
 - `if let ... else` on an enum you control silently ignores newly added variants. If every variant deserves a decision, use `match`.
 - Bindings from `matches!` can't be used outside the macro; if you need the value, use `if let`.
-- In 2021, temporaries in an `if let` scrutinee (such as a `MutexGuard` from `m.lock().unwrap()`) live until the end of the whole `if let ... else`, which can cause surprise deadlocks. The 2024 edition shortens this.
+- Temporaries in an `if let` scrutinee (such as a `MutexGuard` from `m.lock().unwrap()`): in the 2024 edition they are dropped before the `else` block runs. In 2021 they lived until the end of the whole `if let ... else`, which caused surprise deadlocks; keep that in mind when reading older code.
 
 <a id="s8"></a>
 
@@ -644,6 +727,8 @@ struct Conn {
     error: Option<String>,     // error AND session id?
 }
 ```
+
+▶ Run: `cargo run -p basics-07-structs-enums --example s08_flag_soup` (it builds a nonsense value, and the compiler is fine with it)
 
 Move the data *into* the variant where it is meaningful. A session id now exists only in `Connected`; a reason only in `Failed`. The compiler won't let you read one in the wrong state.
 
@@ -690,6 +775,8 @@ for ev in [Event::Dial, Event::Timeout, Event::Accepted(7)] {
 println!("{:?}", c.session_id());   // Some(7)
 ```
 
+▶ Run: `cargo run -p basics-07-structs-enums --example s08_connection_state_machine`
+
 Note the `Connecting { attempt }` arms: the first has a guard, so the second, unguarded arm is what makes the match exhaustive for `Timeout`. The `self` receiver plus `c = c.on(ev)` means the old state is moved into the transition and cannot be used again by accident.
 
 > Taking this further gives the *typestate* pattern: one struct type per state (`Conn<Disconnected>`, `Conn<Connected>`), with transition methods only on the states where they're legal, so an illegal transition is a compile error rather than an ignored event. The enum version is the right default when the state is only known at runtime.
@@ -713,6 +800,8 @@ println!("{d:?}");
 
 Right. Dial gives attempt 1; two timeouts pass the guard (1 to 2, 2 to 3); the third timeout sees `attempt == 3`, fails the guard, and falls to the next arm, which builds `Failed` with attempt 3.
 
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s08_three_timeouts`
+
 </details>
 
 **Quiz:** You add a new variant `Event::Reset`. What does the compiler tell you about `Connection::on`?
@@ -727,6 +816,8 @@ Right. Dial gives attempt 1; two timeouts pass the guard (1 to 2, 2 to 3); the t
 
 Right, and that's the trade-off of a catch-all arm. It keeps the transition table short but turns "forgot to handle the new event" into silent ignoring. For critical state machines, spell out the ignored combinations instead, so new variants force a decision.
 
+▶ Run: `cargo run -p basics-07-structs-enums --example quiz_s08_new_event_absorbed` (the version with `Event::Reset` added: it compiles and ignores the event)
+
 </details>
 
 ### Pitfalls
@@ -739,9 +830,15 @@ Right, and that's the trade-off of a catch-all arm. It keeps the transition tabl
 
 ## Exercises
 
-Do these in order; each builds on more of the page. Try them in the [Playground](https://play.rust-lang.org/) with the 2021 edition selected.
+Do these in order; each builds on more of the page. Each exercise has its types and `todo!()` stubs in [`src/exercises.rs`](src/exercises.rs) (the type definitions are given, with the derives the tests need, so you write the methods). Check your work with:
 
-### Warm-upTemperature newtypes
+```sh
+cargo test -p basics-07-structs-enums
+```
+
+The reference solutions are in [`src/solutions.rs`](src/solutions.rs); `cargo test -p basics-07-structs-enums --features solutions` runs the same tests against them.
+
+### 1. Temperature newtypes [Warm-up]
 
 Define `Celsius(f64)` and `Fahrenheit(f64)` with suitable derives, plus `Celsius::to_fahrenheit` and `Fahrenheit::to_celsius`. `Celsius(100.0).to_fahrenheit()` should print `Fahrenheit(212.0)` with `{:?}`.
 
@@ -772,9 +869,13 @@ impl Fahrenheit {
 // Celsius(1.0) == Fahrenheit(1.0) would be E0308: the newtypes keep units apart.
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs).
+
+▶ Must fail with E0308: [snippets/s09_ex1_units_dont_mix.rs](snippets/s09_ex1_units_dont_mix.rs)
+
 </details>
 
-### CoreTraffic light cycle
+### 2. Traffic light cycle [Core]
 
 Write `enum Light { Red, Green, Yellow }` with `fn next(self) -> Self` (Red → Green → Yellow → Red) and `fn seconds(&self) -> u32` (30, 25, 5). No wildcard arms.
 
@@ -811,9 +912,11 @@ impl Light {
 // Starting at Red, four steps print: Red(30) Green(25) Yellow(5) Red(30)
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs), including the four-step sequence.
+
 </details>
 
-### StretchText-adventure command parser
+### 3. Text-adventure command parser [Stretch]
 
 Write `fn parse(line: &str) -> Option<Command>` for `enum Command { Go(Direction), Take(String), Look, Quit }`. Accept `go n|north|s|south|e|east|w|west`, `take <one or more words>`, `look`/`l`, `quit`/`q`. `"take rusty key"` gives `Some(Take("rusty key"))`; `"take"`, `"go up"` and `"dance"` give `None`.
 
@@ -856,9 +959,11 @@ fn parse(line: &str) -> Option<Command> {
 // `*dir` gets back to &str for the inner match on string literals.
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs).
+
 </details>
 
-### ChallengeOrder lifecycle without illegal states
+### 4. Order lifecycle without illegal states [Challenge]
 
 Model an order that is a `Cart` (items), `Paid` (items, payment id), `Shipped` (items, tracking number) or `Cancelled`. Implement `pay(self, id: &str)`, `ship(self, tracking: &str)` and `cancel(self)`, each returning `Result<Order, Order>` (rejecting returns the order unchanged), plus `tracking(&self) -> Option<&str>`. Rules: only a non-empty cart can be paid; only a paid order can ship; carts and paid orders can be cancelled, shipped ones can't.
 
@@ -916,7 +1021,7 @@ println!("{}", o.clone().cancel().is_err());               // true
 println!("{}", Order::Cart { items: vec![] }.pay("p").is_err()); // true
 ```
 
-There is no way to construct a shipped order without a tracking number, or a cart with a payment id: those states simply don't exist in the type.
+There is no way to construct a shipped order without a tracking number, or a cart with a payment id: those states simply don't exist in the type. The methods are tested in [src/solutions.rs](src/solutions.rs); the three `println!` results above are covered by the tests in [tests/exercises.rs](tests/exercises.rs).
 
 </details>
 
@@ -948,4 +1053,4 @@ Further reading: [The Book, ch. 5 (structs)](https://doc.rust-lang.org/book/ch05
 
 ---
 
-[← Back to the Rust Basics overview](../README.md) · [Next: Option, Result and errors →](../08-errors/README.md)
+[Back to the Rust Basics overview](../README.md) · [Next: Option, Result and errors](../08-errors/README.md)

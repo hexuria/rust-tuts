@@ -4,6 +4,16 @@
 
 How the compiler turns generic code into concrete code, the exact rules that decide which impls may exist and which method a call resolves to, and the advanced tools (const generics, GATs, marker traits, PhantomData) built on top. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+### How to use this lesson
+
+This lesson is a Cargo crate (package `advanced-02-traits-generics`). Every code block is real code:
+
+- runnable blocks are in [`examples/`](examples/), named by section (`s01a_...`, `s01b_...` in reading order). Each block is followed by its command, for example `cargo run -p advanced-02-traits-generics --example s01a_largest_monomorphized`;
+- blocks that must not compile (error demos, many quizzes) are in [`snippets/`](snippets/), each with the error code rustc must report, and blocks whose point is a warning are there too. Compile one yourself with `rustc --edition 2024 snippets/<name>.rs`. Where the text quotes an error without showing the code, a linked snippet has it;
+- the exercises of section 9 are in [`src/exercises.rs`](src/exercises.rs): fill in the `todo!()`s and run `cargo test -p advanced-02-traits-generics`. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p advanced-02-traits-generics --features solutions`).
+
+`cargo xtask check course/02-advanced/02-traits-generics` runs every example, checks every snippet's error or warning, and runs the tests against the solutions.
+
 **Sections:** [1 · Monomorphization](#s1) · [2 · Trait bounds](#s2) · [3 · Associated items](#s3) · [4 · Supertraits](#s4) · [5 · Coherence](#s5) · [6 · Disambiguation](#s6) · [7 · Operators and conversions](#s7) · [8 · Advanced generics](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -28,6 +38,8 @@ fn main() {
     println!("{}", largest(&[1.5, 0.2])); // 1.5
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s01a_largest_monomorphized`
 
 Build that with `-C opt-level=0` and list the symbols with `nm -C` (here the crate was named `s1_symbols`), and the binary contains two functions, one per instantiation:
 
@@ -58,6 +70,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s01b_thin_generic_shell`
+
 The opposite trade, one copy of the code and a runtime indirection, is dynamic dispatch with `dyn Trait`, covered in [the next deep dive](../03-trait-objects/README.md).
 
 ### Turbofish and inference failures
@@ -71,11 +85,15 @@ let total = [1, 2, 3].iter().sum::<i32>();
 println!("{n} {} {total}", w.capacity() >= 4); // 42 true 6
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s01c_turbofish`
+
 Inference works over the whole function body, so a later use can fix an earlier type. If nothing ever does, you get one of three related errors, and the code tells you what kind of ambiguity it was:
 
 ```rust
 let v = Vec::new(); // nothing ever says what goes in it
 ```
+
+▶ Must fail with E0282: [snippets/s01d_infer_e0282_unconstrained.rs](snippets/s01d_infer_e0282_unconstrained.rs)
 
 ```text
 error[E0282]: type annotations needed for `Vec<_>`
@@ -86,6 +104,8 @@ let v = (1..4).map(|x| x * 2).collect();
 println!("{:?}", v);
 ```
 
+▶ Must fail with E0283: [snippets/s01e_infer_e0283_ambiguous_impl.rs](snippets/s01e_infer_e0283_ambiguous_impl.rs)
+
 ```text
 error[E0283]: type annotations needed
   = note: the type must implement `FromIterator<i32>`
@@ -95,6 +115,8 @@ error[E0283]: type annotations needed
 let n = "42".parse().unwrap();
 println!("{n}");
 ```
+
+▶ Must fail with E0284: [snippets/s01f_infer_e0284_assoc_type.rs](snippets/s01f_infer_e0284_assoc_type.rs)
 
 ```text
 error[E0284]: type annotations needed
@@ -136,12 +158,16 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s01g_impl_for_one_instantiation`
+
 Calling `q.dist()` on the integer point fails, and the compiler even tells you where the method does exist:
 
 ```text
 error[E0599]: no method named `dist` found for struct `Point<{integer}>` in the current scope
    = note: the method was found for `Point<f64>`
 ```
+
+▶ Must fail with E0599: [snippets/s01g_dist_on_integer_point.rs](snippets/s01g_dist_on_integer_point.rs)
 
 `{integer}` is how rustc prints an integer type variable that has not been fixed yet (it would fall back to `i32`). You will see `{float}` the same way.
 
@@ -157,6 +183,8 @@ fn main() {
     println!("{a} {b}");
 }
 ```
+
+▶ Must fail with E0308: [snippets/s01h_quiz_generic_fn_value.rs](snippets/s01h_quiz_generic_fn_value.rs)
 
 - **A.** It prints `1 one`: `f` is generic just like `id`.
 - **B.** E0308 mismatched types on `f("one")`: expected integer, found `&str`.
@@ -179,6 +207,8 @@ fn main() {
     println!("{}", v.len());
 }
 ```
+
+▶ Must fail with E0282: [snippets/s01i_quiz_unconstrained_vec.rs](snippets/s01i_quiz_unconstrained_vec.rs)
 
 - **A.** E0282 type annotations needed for `Vec<_>`.
 - **B.** It prints `0`: `len` does not depend on the element type.
@@ -227,6 +257,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s02a_inline_vs_where`
+
 A `where` clause is more than formatting. It is the only place you can bound something that is not a bare type parameter: an associated type (`I::Item: Display`) or an arbitrary type that mentions a parameter (`Vec<T>: Debug`).
 
 ### Bounds on impls versus bounds on methods
@@ -267,6 +299,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s02b_conditional_methods`
+
 Do not put bounds on the struct definition itself unless the fields need them. A bound on `struct Set<T: Hash + Eq>` has to be repeated on every impl, even ones that never hash:
 
 ```rust
@@ -284,6 +318,8 @@ impl<T> Set<T> {
 
 fn main() {}
 ```
+
+▶ Must fail with E0277: [snippets/s02c_struct_bounds_repeat.rs](snippets/s02c_struct_bounds_repeat.rs)
 
 ```text
 error[E0277]: the trait bound `T: Hash` is not satisfied
@@ -312,6 +348,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0277: [snippets/s02d_e0277_shape.rs](snippets/s02d_e0277_shape.rs)
+
 ```text
 error[E0277]: the trait bound `{integer}: Speak` is not satisfied
    |
@@ -330,6 +368,8 @@ Some std traits replace the headline with a friendlier one. The same mistake wit
 ```text
 error[E0277]: `Vec<{integer}>` doesn't implement `std::fmt::Display`
 ```
+
+▶ Must fail with E0277: [snippets/s02e_display_headline.rs](snippets/s02e_display_headline.rs)
 
 That comes from an `on_unimplemented` attribute, and you can do the same for your own traits with the stable `#[diagnostic::on_unimplemented]`:
 
@@ -352,6 +392,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0277: [snippets/s02e_on_unimplemented.rs](snippets/s02e_on_unimplemented.rs)
+
 ### impl Trait in argument position
 
 `fn show(x: impl Display)` is sugar for an anonymous type parameter: `fn show<X: Display>(x: X)` where `X` has no name. Two consequences follow. Each `impl Trait` is a separate parameter, and since the parameter is anonymous the caller cannot name it with a turbofish:
@@ -367,6 +409,8 @@ fn main() {
     println!("{}", show::<i32>(5));
 }
 ```
+
+▶ Must fail with E0107: [snippets/s02f_impl_trait_no_turbofish.rs](snippets/s02f_impl_trait_no_turbofish.rs)
 
 ```text
 error[E0107]: function takes 0 generic arguments but 1 generic argument was supplied
@@ -387,6 +431,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s02g_turbofish_named_param`
+
 This is why library authors often prefer a named parameter for public functions: callers sometimes need the turbofish to drive inference.
 
 **Quiz:** Using the `Wrapper` from above (with `show` in an `impl<T: Display>` block), what does this do?
@@ -396,14 +442,16 @@ let v = Wrapper(vec![1, 2]);
 println!("{}", v.show());
 ```
 
+▶ Must fail with E0599: [snippets/s02h_quiz_bound_on_impl_block.rs](snippets/s02h_quiz_bound_on_impl_block.rs)
+
 - **A.** E0277 at `Wrapper(vec![1, 2])`: the struct requires `Display`.
 - **B.** It prints `[[1, 2]]` using `Debug` as a fallback.
-- **C.** E0599 at the call: the method `show` exists for `Wrapper<Vec<{integer}>>`, but its trait bounds were not satisfied.
+- **C.** E0599 at the call: the method `show` exists for struct `Wrapper<Vec<{integer}>>`, but its trait bounds were not satisfied.
 
 <details>
 <summary>Answer</summary>
 
-**C.** E0599 at the call: the method `show` exists for `Wrapper<Vec<{integer}>>`, but its trait bounds were not satisfied.
+**C.** E0599 at the call: the method `show` exists for struct `Wrapper<Vec<{integer}>>`, but its trait bounds were not satisfied.
 
 Right. Constructing the wrapper is fine, since the struct has no bounds. Method lookup finds `show` but its impl block requires `Vec<{integer}>: Display`, so rustc reports E0599 and adds a note pointing at the unsatisfied bound on the impl.
 
@@ -423,6 +471,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s02i_quiz_two_impl_trait_args`
+
 - **A.** It prints `1/x`.
 - **B.** E0308: both arguments must have the same type.
 
@@ -432,6 +482,8 @@ fn main() {
 **A.** It prints `1/x`.
 
 Right. Each `impl Display` desugars to its own anonymous type parameter, so `a` and `b` may differ. Written as `fn pair<T: Display>(a: T, b: T)`, the same call is E0308, because both arguments then share one `T`.
+
+▶ Must fail with E0308: [snippets/s02i_one_type_param_e0308.rs](snippets/s02i_one_type_param_e0308.rs)
 
 </details>
 
@@ -485,6 +537,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s03a_assoc_type_vs_param`
+
 The choice is about who decides. If, for a given implementing type, there is only one sensible answer, use an associated type: callers never have to annotate it, and generic code can name it as `I::Item`. If the caller should pick, or one type naturally relates to many others, use a parameter. `Add<Rhs>` uses both: the right-hand side is an input (you can add a vector or a scalar), and `Output` is determined once `Self` and `Rhs` are known.
 
 ### Constraining associated types
@@ -515,6 +569,8 @@ fn main() {
     println!("{} {}", join_where(vec![1, 2]), join_inline(["a", "b"])); // 1,2 a,b
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s03b_constraining_assoc_types`
 
 ### Associated consts
 
@@ -548,6 +604,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s03c_assoc_consts`
+
 One limit on stable Rust: a constant that depends on a type parameter cannot be used as an array length inside generic code.
 
 ```rust
@@ -560,9 +618,13 @@ fn corners<S: Shape>() -> [u8; S::SIDES] {
 }
 ```
 
+▶ Must fail to compile: [snippets/s03d_const_as_array_len.rs](snippets/s03d_const_as_array_len.rs)
+
 ```text
 error: generic parameters may not be used in const operations
   = note: type parameters may not be used in const expressions
+...
+error: constant expression depends on a generic parameter
 ```
 
 **Quiz:** You want `Countdown` to yield numbers in one context and strings in another. What happens?
@@ -582,6 +644,8 @@ impl Iterator for Countdown {
 
 fn main() {}
 ```
+
+▶ Must fail with E0119: [snippets/s03e_quiz_two_iterator_impls.rs](snippets/s03e_quiz_two_iterator_impls.rs)
 
 - **A.** It compiles; callers pick one with a bound like `Iterator<Item = String>`.
 - **B.** E0119 conflicting implementations of trait `Iterator` for type `Countdown`.
@@ -603,6 +667,8 @@ fn main() {
     println!("{x}");
 }
 ```
+
+▶ Must fail with E0277: [snippets/s03f_quiz_u64_from_literal.rs](snippets/s03f_quiz_u64_from_literal.rs)
 
 - **A.** It prints `5`.
 - **B.** E0283: the literal's type is ambiguous.
@@ -662,6 +728,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s04a_default_methods`
+
 There is no `super` call for defaults: once an impl overrides a method, the default body is unreachable from that impl. If an override wants to extend the default, move the default body into a free function (or a separate provided method) that both can call.
 
 ### Supertraits
@@ -695,6 +763,8 @@ fn main() {
     println!("{}", announce(&City("Oslo"))); // Oslo -> OSLO!
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s04b_supertrait_implied`
 
 A supertrait is a requirement, not inheritance. The two traits keep separate impls, a type cannot override a supertrait's method through the subtrait, and if both traits have a method with the same name you get the ambiguity covered in [section 6](#s6).
 
@@ -730,6 +800,8 @@ impl Format for Toml {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s04c_sealed_trait_lib`
+
 `Sealed` is declared `pub` (so it may appear in a public trait's bounds) but its module is private, so other crates cannot name it. They can still call `ext` and write `F: Format` bounds:
 
 ```rust
@@ -743,6 +815,10 @@ fn main() {
     println!("{}", ext_of(&Json)); // json
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s04d_sealed_downstream_use`
+
+A snippet cannot depend on a second crate, so the example and the next snippet put the library in a module `sealed_lib` instead: outside that module, `sealed_lib::private` is just as inaccessible as it is from another crate. With a real second crate the output is the one shown below (checked with `rustc --extern`); in the single-crate snippet the headline prints the bound as `Yaml: Sealed`, and the note is the same.
 
 Trying to implement it from a downstream crate fails, and rustc recognizes the pattern by name:
 
@@ -760,12 +836,16 @@ impl Format for Yaml {
 fn main() {}
 ```
 
+▶ Must fail with E0277: [snippets/s04e_sealed_downstream_impl.rs](snippets/s04e_sealed_downstream_impl.rs)
+
 ```text
 error[E0277]: the trait bound `Yaml: sealed_lib::private::Sealed` is not satisfied
   = note: `Format` is a "sealed trait", because to implement it you also need to implement `sealed_lib::private::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
 ```
 
 Writing `impl sealed_lib::private::Sealed for Yaml {}` instead gives E0603, module `private` is private. The API guidelines describe this as C-SEALED.
+
+▶ Must fail with E0603: [snippets/s04e_sealed_private_module.rs](snippets/s04e_sealed_private_module.rs)
 
 **Quiz:** With `trait Named: Display` as above, and no `Display` impl for `City`, what happens?
 
@@ -784,6 +864,8 @@ impl Named for City {}
 
 fn main() {}
 ```
+
+▶ Must fail with E0277: [snippets/s04f_quiz_missing_supertrait.rs](snippets/s04f_quiz_missing_supertrait.rs)
 
 - **A.** E0277 at `impl Named for City`: `City` doesn't implement `std::fmt::Display`.
 - **B.** It compiles; the error appears only if someone calls `shout`.
@@ -820,6 +902,8 @@ fn main() {
 }
 ```
 
+▶ Compiles with a warning: [snippets/s04g_quiz_recursing_override.rs](snippets/s04g_quiz_recursing_override.rs)
+
 - **A.** It prints `HELLO`: the qualified path selects the default body.
 - **B.** It compiles with the warning "function cannot return without recursing", then overflows the stack at runtime.
 
@@ -837,7 +921,7 @@ Right. `<Self as Greet>::greet` names the method of `Loud`'s impl, which is the 
 - Overriding a default hides it completely; there is no `super::method()`. Share code through a helper.
 - Adding a required method to a public trait is a breaking change; adding a provided method usually is not (unless it collides with a method name downstream). Sealing removes the first worry.
 - A supertrait is checked at every impl. Adding a supertrait to a published trait breaks implementors that lack it.
-- Declare the sealing trait itself `pub` inside the private module. With `pub(crate) trait Sealed`, rustc warns that trait `Sealed` is more private than the item `Format` (the `private_bounds` lint).
+- Declare the sealing trait itself `pub` inside the private module. With `pub(crate) trait Sealed`, rustc warns that trait `Sealed` is more private than the item `Format` (the `private_bounds` lint, [snippets/s04h_private_bounds_lint.rs](snippets/s04h_private_bounds_lint.rs)).
 
 <a id="s5"></a>
 
@@ -845,6 +929,7 @@ Right. `<Self as Greet>::greet` names the method of `Loud`'s impl, which is the 
 
 A blanket impl implements a trait for every type that satisfies a bound. The standard library's best known one gives every `Display` type a `to_string` method:
 
+<!-- not checked: the declaration of std's blanket impl as the docs show it, not a complete item -->
 ```rust
 impl<T> ToString for T
 where T: std::fmt::Display, T: ?Sized;
@@ -865,6 +950,8 @@ fn main() {
     println!("{}", Celsius(21.5).to_string()); // 21.5 C
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s05b_blanket_to_string`
 
 ### Coherence: at most one impl
 
@@ -889,6 +976,8 @@ impl ToString for Celsius {
 
 fn main() {}
 ```
+
+▶ Must fail with E0119: [snippets/s05c_to_string_overlap.rs](snippets/s05c_to_string_overlap.rs)
 
 ```text
 error[E0119]: conflicting implementations of trait `ToString` for type `Celsius`
@@ -915,6 +1004,8 @@ impl fmt::Display for Vec<i32> {
 fn main() {}
 ```
 
+▶ Must fail with E0117: [snippets/s05d_orphan_rule.rs](snippets/s05d_orphan_rule.rs)
+
 ```text
 error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
   = note: impl doesn't have any local type before any uncovered type parameters
@@ -939,6 +1030,8 @@ fn main() {
     println!("{l}, first = {}", l.0[0]); // 3 items, first = 1
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s05e_newtype_display`
 
 A newtype hides the inner type's API. Implementing `Deref` to forward it is tempting, but the API guidelines reserve `Deref` for smart pointers (C-DEREF); prefer forwarding the methods you need, or exposing the inner value explicitly.
 
@@ -975,7 +1068,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s05f_fundamental_types`
+
 The same impl for `Vec<Local>` is E0117, with the label "`Vec` is not defined in the current crate".
+
+▶ Must fail with E0117: [snippets/s05f_vec_local_not_local.rs](snippets/s05f_vec_local_not_local.rs)
 
 ### Why negative reasoning is limited
 
@@ -1002,6 +1099,8 @@ impl Describe for Vec<i32> {
 
 fn main() {}
 ```
+
+▶ Must fail with E0119: [snippets/s05g_negative_reasoning_overlap.rs](snippets/s05g_negative_reasoning_overlap.rs)
 
 ```text
 error[E0119]: conflicting implementations of trait `Describe` for type `Vec<i32>`
@@ -1036,6 +1135,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s05h_local_type_no_overlap`
+
 The flip side for library authors: adding a blanket impl to an existing trait, or implementing a foreign trait for a type in a way that overlaps with a downstream blanket impl, can break other crates. The Cargo book's SemVer compatibility chapter goes through which trait and impl changes are breaking.
 
 **Quiz:** You want `Celsius` (which implements `Display`) to print differently with `to_string()`, so you write `impl ToString for Celsius`. What does rustc say?
@@ -1047,6 +1148,8 @@ impl ToString for Celsius {
     }
 }
 ```
+
+▶ Must fail with E0119: [snippets/s05i_quiz_impl_to_string.rs](snippets/s05i_quiz_impl_to_string.rs)
 
 - **A.** It compiles; the more specific impl wins over the blanket one.
 - **B.** E0117: `ToString` is a foreign trait.
@@ -1072,6 +1175,8 @@ impl From<Local> for Vec<i32> {
     }
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s05j_quiz_local_as_trait_param`
 
 - **A.** Yes: `Local` appears as the trait's type parameter, which is enough.
 - **B.** No, E0117: both `From` and `Vec` are foreign.
@@ -1135,6 +1240,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s06a_fully_qualified_calls`
+
 `Trait::method(receiver)` picks the trait and lets the receiver's type pick the impl. `<Type as Trait>::method`, fully qualified syntax, names both. Without the inherent method, a plain `h.fly()` is ambiguous:
 
 ```text
@@ -1142,6 +1249,8 @@ error[E0034]: multiple applicable items in scope
 help: disambiguate the method for candidate #1
 help: disambiguate the method for candidate #2
 ```
+
+▶ Must fail with E0034: [snippets/s06a_ambiguous_method_e0034.rs](snippets/s06a_ambiguous_method_e0034.rs)
 
 ### Associated functions without self
 
@@ -1164,6 +1273,8 @@ fn main() {
     println!("{}", Animal::baby_name());
 }
 ```
+
+▶ Must fail with E0790: [snippets/s06b_assoc_fn_e0790.rs](snippets/s06b_assoc_fn_e0790.rs)
 
 ```text
 error[E0790]: cannot call associated function on trait without specifying the corresponding `impl` type
@@ -1206,6 +1317,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s06c_lookup_order_ref_impl`
+
 For `r.describe()`, the first candidate is `&Thing` by value, and `Thing`'s method has receiver type `&Thing`, so it matches before the autoref step that would reach the `&Thing` impl (whose receiver is `&&Thing`).
 
 ### The trait must be in scope
@@ -1216,6 +1329,8 @@ Trait methods are only candidates if the trait is in scope. The error is E0599 w
 let mut buf: Vec<u8> = Vec::new();
 buf.write_all(b"hi").unwrap();
 ```
+
+▶ Must fail with E0599: [snippets/s06d_trait_not_in_scope.rs](snippets/s06d_trait_not_in_scope.rs)
 
 ```text
 error[E0599]: no method named `write_all` found for struct `Vec<u8>` in the current scope
@@ -1230,6 +1345,8 @@ The prelude decides what is always in scope. The 2021 edition added `TryFrom`, `
 let h = Human;
 println!("{}", h.fly());
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s06e_quiz_inherent_wins`
 
 - **A.** Nothing: E0034 multiple applicable items in scope.
 - **B.** `waving arms`
@@ -1258,6 +1375,8 @@ fn main() {
     println!("{}", c.name);
 }
 ```
+
+▶ Compiles with a warning: [snippets/s06f_quiz_clone_on_ref.rs](snippets/s06f_quiz_clone_on_ref.rs)
 
 - **A.** Nothing: E0599, no method named `clone` found.
 - **B.** A new `Config`: references clone their target.
@@ -1291,6 +1410,8 @@ pub trait Add<Rhs = Self> {
     fn add(self, rhs: Rhs) -> Self::Output;
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07a_add_trait_definition`
 
 `Rhs = Self` is a default type parameter: `impl Add for V2` means `impl Add<V2> for V2`. You can implement it again with another right-hand side, and even with a foreign type on the left, because the orphan rule only needs a local type somewhere in the header:
 
@@ -1340,6 +1461,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07b_vector_operators`
+
 `+=` is a separate trait (`AddAssign`, taking `&mut self`); implementing `Add` does not give it to you.
 
 ### Operators on references
@@ -1370,6 +1493,8 @@ fn main() {
     // Matrix { data: [1.0, 2.0] } Matrix { data: [2.0, 4.0] }
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07c_ops_on_references`
 
 The standard numeric types implement all four combinations (`T + T`, `T + &T`, `&T + T`, `&T + &T`), which is why `iter().map(|x| x + 1)` works on `&i32`.
 
@@ -1409,6 +1534,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07d_try_from_into`
+
 ### AsRef versus Borrow
 
 Both convert `&Owned` into `&Borrowed`, and the signatures look alike. The difference is the contract. `AsRef` is a cheap reference conversion, nothing more; use it for flexible arguments such as `P: AsRef<Path>`. `Borrow` additionally promises that `Eq`, `Ord` and `Hash` give the same results for the borrowed and owned forms. That promise is why `HashMap<String, V>::get` accepts a `&str`: it hashes the `str`, and `String: Borrow<str>` guarantees the hash matches.
@@ -1424,6 +1551,8 @@ let mut m: HashMap<String, i32> = HashMap::new();
 m.insert("k".to_string(), 1);
 println!("{:?} {}", m.get("k"), byte_len("abc") + byte_len(String::from("hi"))); // Some(1) 5
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07e_asref_borrow`
 
 ### Default, and the comparison family
 
@@ -1454,12 +1583,16 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07f_derive_default`
+
 `PartialEq` and `PartialOrd` allow incomparable values; `Eq` and `Ord` are marker-like promises of a total relation. Floats have `NaN`, so `f64` is neither `Eq` nor `Ord`:
 
 ```rust
 let mut v = vec![2.5, 1.0, 3.0];
 v.sort();
 ```
+
+▶ Must fail with E0277: [snippets/s07g_floats_not_ord.rs](snippets/s07g_floats_not_ord.rs)
 
 ```text
 error[E0277]: the trait bound `{float}: Ord` is not satisfied
@@ -1471,7 +1604,9 @@ v.sort_by(f64::total_cmp);
 println!("{:?}", v); // [-0.0, 1.0, 2.5, 3.0]
 ```
 
-The same reason makes `#[derive(PartialEq, Eq)]` on a struct with an `f64` field fail with "the trait bound `f64: Eq` is not satisfied". Finally, `Hash` must agree with `Eq`: if `a == b` then `hash(a) == hash(b)`. If you hand-write `PartialEq` (say, case-insensitive) you must hand-write `Hash` to match. Breaking that rule is a logic error: the standard library documents the resulting behavior as unspecified (a `HashMap` may miss keys), though never undefined behavior.
+▶ Run: `cargo run -p advanced-02-traits-generics --example s07h_total_cmp`
+
+The same reason makes `#[derive(PartialEq, Eq)]` on a struct with an `f64` field fail with "the trait bound `f64: Eq` is not satisfied" ([snippets/s07h_derive_eq_with_f64.rs](snippets/s07h_derive_eq_with_f64.rs)). Finally, `Hash` must agree with `Eq`: if `a == b` then `hash(a) == hash(b)`. If you hand-write `PartialEq` (say, case-insensitive) you must hand-write `Hash` to match. Breaking that rule is a logic error: the standard library documents the resulting behavior as unspecified (a `HashMap` may miss keys), though never undefined behavior.
 
 **Quiz:** `Money` implements `Add` by value and derives `Clone` but not `Copy`. What happens?
 
@@ -1497,6 +1632,8 @@ fn main() {
     println!("{:?} {:?}", c, a);
 }
 ```
+
+▶ Must fail with E0382: [snippets/s07i_quiz_operator_moves.rs](snippets/s07i_quiz_operator_moves.rs)
 
 - **A.** E0382 borrow of moved value: `a`.
 - **B.** It prints both; operators borrow their operands.
@@ -1528,6 +1665,8 @@ fn main() {
     println!("{} {}", f.0, g.0);
 }
 ```
+
+▶ Must fail with E0308: [snippets/s07j_quiz_into_not_from.rs](snippets/s07j_quiz_into_not_from.rs)
 
 - **A.** It works: the blanket impl connects `Into` and `From` both ways.
 - **B.** E0308 mismatched types: expected `Fahrenheit`, found `Celsius`.
@@ -1577,6 +1716,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08a_const_generic_fns`
+
+▶ A `&'static str` const parameter must fail to compile: [snippets/s08a_const_param_str.rs](snippets/s08a_const_param_str.rs)
+
 Dimensions in the type system catch shape errors at compile time:
 
 ```rust
@@ -1615,7 +1758,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08b_const_matrix`
+
 Writing `x.mul(&x)` (a 2 by 3 times a 2 by 3) is rejected with E0308 and the label "expected `3`, found `2`". The main stable limit: a const parameter may only be used standalone, not in an expression, so a signature like `fn push<const N: usize>(a: [i32; N]) -> [i32; N + 1]` fails with "generic parameters may not be used in const operations". A related trick: array repeat expressions need `Copy`, so for `[Option<String>; N]` write `[const { None }; N]`; rustc suggests exactly that.
+
+▶ Must fail with E0308 (`x.mul(&x)`): [snippets/s08b_matrix_shape_mismatch.rs](snippets/s08b_matrix_shape_mismatch.rs) · must fail to compile (`N + 1`): [snippets/s08b_const_arithmetic.rs](snippets/s08b_const_arithmetic.rs) · must fail with E0277 (`[None; N]`): [snippets/s08b_repeat_needs_copy.rs](snippets/s08b_repeat_needs_copy.rs)
 
 ### Generic associated types
 
@@ -1662,7 +1809,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08c_gat_lending_iterator`
+
 The `where Self: 'a` clause is required on the trait's GAT: it says an item borrowing for `'a` can only exist while the iterator itself is valid for `'a`. Writing the same thing as a normal `Iterator` with `type Item = &'s mut [T]` fails with "lifetime may not live long enough", because overlapping windows of lifetime `'s` could coexist. With the GAT, the borrow checker enforces one window at a time: holding two results of `it.next()` is E0499, cannot borrow `it` as mutable more than once at a time. The cost is that `for` loops and the iterator adapters do not apply; you drive it with `while let`.
+
+▶ As a plain `Iterator`, must fail to compile: [snippets/s08c_windows_as_iterator.rs](snippets/s08c_windows_as_iterator.rs) · two windows at once, must fail with E0499: [snippets/s08c_two_windows_e0499.rs](snippets/s08c_two_windows_e0499.rs)
 
 ### Marker and auto traits
 
@@ -1682,7 +1833,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08d_maybe_unsized`
+
 Drop the `?Sized` and the first call is E0277, "the size for values of type `str` cannot be known at compilation time", with the help "consider relaxing the implicit `Sized` restriction". Inside a trait definition the reverse holds: `Self` has no implicit `Sized` bound, which is why traits can be implemented for `str` and `[T]`.
+
+▶ Must fail with E0277: [snippets/s08d_sized_by_default.rs](snippets/s08d_sized_by_default.rs)
 
 ### PhantomData and type states
 
@@ -1717,7 +1872,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08e_phantom_id`
+
 Passing `_o` to `load_user` is E0308, expected `Id<User>`, found `Id<Order>`, at zero runtime cost. Two subtleties. First, auto traits follow the phantom type: `Id<Rc<i32>>` is not `Send`, because the struct claims to contain an `Rc`. If the marker is only a tag, `PhantomData<fn() -> T>` avoids that (a function pointer is always `Send` and `Sync`). Second, the choice of phantom type also sets variance and drop check behavior, which the Rustonomicon's PhantomData chapter covers. The same idea drives the type-state builder in exercise 3.
+
+▶ Must fail with E0308: [snippets/s08e_wrong_id_e0308.rs](snippets/s08e_wrong_id_e0308.rs)
 
 ```rust
 use std::marker::PhantomData;
@@ -1732,6 +1891,8 @@ struct Tag<T> {
 assert_send::<Tag<Rc<i32>>>(); // compiles: fn() -> T is Send for any T
 ```
 
+▶ Run: `cargo run -p advanced-02-traits-generics --example s08f_phantom_fn_tag`
+
 **Quiz:** What happens?
 
 ```rust
@@ -1739,6 +1900,8 @@ struct Id<T> {
     raw: u32,
 }
 ```
+
+▶ Must fail with E0392: [snippets/s08g_quiz_unused_param.rs](snippets/s08g_quiz_unused_param.rs)
 
 - **A.** E0392 type parameter `T` is never used.
 - **B.** It compiles; unused parameters are treated as phantom automatically.
@@ -1763,7 +1926,9 @@ Right. The compiler needs to know how `T` relates to the struct to compute varia
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution. Every solution ends in a `main` full of `assert!`s you can run as a test.
+Ordered from warm-up to harder.
+
+**Where to work:** [`src/exercises.rs`](src/exercises.rs) has the types and signatures of all four exercises with `todo!()` bodies (for exercises 3 and 4, replace the placeholder field with your own fields). Check your work with `cargo test -p advanced-02-traits-generics`; the tests are in [`tests/exercises.rs`](tests/exercises.rs). The reference solutions are in [`src/solutions.rs`](src/solutions.rs): `cargo test -p advanced-02-traits-generics --features solutions`.
 
 ### 1. Shapes with a default method [Level 1]
 
@@ -1779,8 +1944,9 @@ Use `{:.2}` to format two decimals. For two shapes of different types you need t
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-02-traits-generics --features solutions` checks -->
 ```rust
-trait Shape {
+pub trait Shape {
     fn area(&self) -> f64;
     fn name(&self) -> String;
     fn describe(&self) -> String {
@@ -1788,13 +1954,13 @@ trait Shape {
     }
 }
 
-struct Circle {
-    r: f64,
+pub struct Circle {
+    pub r: f64,
 }
 
-struct Rect {
-    w: f64,
-    h: f64,
+pub struct Rect {
+    pub w: f64,
+    pub h: f64,
 }
 
 impl Shape for Circle {
@@ -1818,17 +1984,8 @@ impl Shape for Rect {
     }
 }
 
-fn total_area<A: Shape, B: Shape>(a: &A, b: &B) -> f64 {
+pub fn total_area<A: Shape, B: Shape>(a: &A, b: &B) -> f64 {
     a.area() + b.area()
-}
-
-fn main() {
-    let c = Circle { r: 1.0 };
-    let r = Rect { w: 2.0, h: 3.0 };
-    assert_eq!(c.describe(), "circle with area 3.14");
-    assert_eq!(r.describe(), "2x3 rect");
-    assert!((total_area(&c, &r) - (std::f64::consts::PI + 6.0)).abs() < 1e-9);
-    println!("ok");
 }
 ```
 
@@ -1850,19 +2007,23 @@ Bound the item type with `Add<Output = T> + Default`, take `I: IntoIterator<Item
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-02-traits-generics --features solutions` checks -->
 ```rust
 use std::ops::{Add, AddAssign};
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-struct Vec2 {
-    x: f64,
-    y: f64,
+pub struct Vec2 {
+    pub x: f64,
+    pub y: f64,
 }
 
 impl Add for Vec2 {
     type Output = Vec2;
     fn add(self, o: Vec2) -> Vec2 {
-        Vec2 { x: self.x + o.x, y: self.y + o.y }
+        Vec2 {
+            x: self.x + o.x,
+            y: self.y + o.y,
+        }
     }
 }
 
@@ -1872,27 +2033,16 @@ impl AddAssign for Vec2 {
     }
 }
 
-fn sum_all<T, I>(items: I) -> T
+pub fn sum_all<T, I>(items: I) -> T
 where
     I: IntoIterator<Item = T>,
     T: Add<Output = T> + Default,
 {
     items.into_iter().fold(T::default(), |acc, x| acc + x)
 }
-
-fn main() {
-    let a = Vec2 { x: 1.0, y: 2.0 };
-    let mut b = Vec2 { x: 0.5, y: 0.5 };
-    b += a;
-    assert_eq!(b, Vec2 { x: 1.5, y: 2.5 });
-    assert_eq!(sum_all(vec![a, b, a]), Vec2 { x: 3.5, y: 6.5 });
-    assert_eq!(sum_all([1, 2, 3]), 6);
-    assert_eq!(sum_all(Vec::<Vec2>::new()), Vec2::default());
-    println!("ok");
-}
 ```
 
-The equality constraint `Output = T` is what lets the fold feed each result back in as the accumulator, and `Default` supplies the identity element, so the same code works for integers and vectors. The empty call needs a turbofish on `Vec` because nothing else fixes the element type.
+The equality constraint `Output = T` is what lets the fold feed each result back in as the accumulator, and `Default` supplies the identity element, so the same code works for integers and vectors. A call on an empty vector needs a turbofish, `sum_all(Vec::<Vec2>::new())`, because nothing else fixes the element type.
 
 </details>
 
@@ -1905,6 +2055,8 @@ error[E0599]: no method named `build` found for struct `RequestBuilder<NoUrl>` i
    = note: the method was found for `RequestBuilder<HasUrl>`
 ```
 
+▶ Must fail with E0599: [snippets/s09c_build_before_url.rs](snippets/s09c_build_before_url.rs)
+
 <details>
 <summary>Hint</summary>
 
@@ -1915,30 +2067,35 @@ Store the state as `_state: PhantomData<State>`. Put `new` and `url` in `impl Re
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-02-traits-generics --features solutions` checks -->
 ```rust
 use std::marker::PhantomData;
 
-struct NoUrl;
-struct HasUrl;
+pub struct NoUrl;
+pub struct HasUrl;
 
-struct RequestBuilder<State> {
+#[derive(Debug, PartialEq)]
+pub struct Request {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+pub struct RequestBuilder<State> {
     url: Option<String>,
     headers: Vec<(String, String)>,
     _state: PhantomData<State>,
 }
 
-#[derive(Debug, PartialEq)]
-struct Request {
-    url: String,
-    headers: Vec<(String, String)>,
-}
-
 impl RequestBuilder<NoUrl> {
-    fn new() -> Self {
-        RequestBuilder { url: None, headers: Vec::new(), _state: PhantomData }
+    pub fn new() -> Self {
+        RequestBuilder {
+            url: None,
+            headers: Vec::new(),
+            _state: PhantomData,
+        }
     }
 
-    fn url(self, url: &str) -> RequestBuilder<HasUrl> {
+    pub fn url(self, url: &str) -> RequestBuilder<HasUrl> {
         RequestBuilder {
             url: Some(url.to_string()),
             headers: self.headers,
@@ -1947,32 +2104,26 @@ impl RequestBuilder<NoUrl> {
     }
 }
 
+impl Default for RequestBuilder<NoUrl> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<S> RequestBuilder<S> {
-    fn header(mut self, k: &str, v: &str) -> Self {
+    pub fn header(mut self, k: &str, v: &str) -> Self {
         self.headers.push((k.to_string(), v.to_string()));
         self
     }
 }
 
 impl RequestBuilder<HasUrl> {
-    fn build(self) -> Request {
+    pub fn build(self) -> Request {
         Request {
             url: self.url.expect("HasUrl guarantees a url"),
             headers: self.headers,
         }
     }
-}
-
-fn main() {
-    let req = RequestBuilder::new()
-        .header("accept", "json")
-        .url("https://example.com")
-        .header("x-id", "1")
-        .build();
-    assert_eq!(req.url, "https://example.com");
-    assert_eq!(req.headers.len(), 2);
-    assert_eq!(std::mem::size_of::<PhantomData<HasUrl>>(), 0);
-    println!("ok");
 }
 ```
 
@@ -1982,7 +2133,7 @@ fn main() {
 
 ### 4. A const-generic fixed-capacity stack [Level 4]
 
-Write `Stack<T, const N: usize>` that stores up to `N` items inline with no heap allocation and works for any `T` (not only `Copy`). Provide `new`, `push` returning `Result<(), T>` (giving the value back when full), `pop`, `peek`, `len`, `is_full`, and an associated const `CAPACITY`. A `Stack<u8, 0>` must reject every push.
+Write `Stack<T, const N: usize>` that stores up to `N` items inline with no heap allocation and works for any `T` (not only `Copy`). Provide `new`, `push` returning `Result<(), T>` (giving the value back when full), `pop`, `peek`, `len`, `is_full`, and an associated const `CAPACITY` (the stub also asks for `is_empty` and a `Default` impl, which Clippy expects next to `len` and `new`). A `Stack<u8, 0>` must reject every push.
 
 <details>
 <summary>Hint</summary>
@@ -1994,20 +2145,24 @@ Use `[Option<T>; N]` plus a length. `[None; N]` requires `Option<T>: Copy`; an i
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-02-traits-generics --features solutions` checks -->
 ```rust
-struct Stack<T, const N: usize> {
+pub struct Stack<T, const N: usize> {
     items: [Option<T>; N],
     len: usize,
 }
 
 impl<T, const N: usize> Stack<T, N> {
-    const CAPACITY: usize = N;
+    pub const CAPACITY: usize = N;
 
-    fn new() -> Self {
-        Stack { items: [const { None }; N], len: 0 }
+    pub fn new() -> Self {
+        Stack {
+            items: [const { None }; N],
+            len: 0,
+        }
     }
 
-    fn push(&mut self, value: T) -> Result<(), T> {
+    pub fn push(&mut self, value: T) -> Result<(), T> {
         if self.len == N {
             return Err(value);
         }
@@ -2016,7 +2171,7 @@ impl<T, const N: usize> Stack<T, N> {
         Ok(())
     }
 
-    fn pop(&mut self) -> Option<T> {
+    pub fn pop(&mut self) -> Option<T> {
         if self.len == 0 {
             return None;
         }
@@ -2024,35 +2179,27 @@ impl<T, const N: usize> Stack<T, N> {
         self.items[self.len].take()
     }
 
-    fn peek(&self) -> Option<&T> {
+    pub fn peek(&self) -> Option<&T> {
         self.len.checked_sub(1).and_then(|i| self.items[i].as_ref())
     }
 
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.len
     }
 
-    fn is_full(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn is_full(&self) -> bool {
         self.len == N
     }
 }
 
-fn main() {
-    let mut s: Stack<String, 2> = Stack::new();
-    assert_eq!(Stack::<String, 2>::CAPACITY, 2);
-    assert!(s.push("a".to_string()).is_ok());
-    assert!(s.push("b".to_string()).is_ok());
-    assert!(s.is_full());
-    assert_eq!(s.push("c".to_string()), Err("c".to_string()));
-    assert_eq!(s.peek().map(|x| x.as_str()), Some("b"));
-    assert_eq!(s.pop().as_deref(), Some("b"));
-    assert_eq!(s.len(), 1);
-    assert_eq!(s.pop().as_deref(), Some("a"));
-    assert_eq!(s.pop(), None);
-    assert_eq!(s.peek(), None);
-    let mut z: Stack<u8, 0> = Stack::new();
-    assert_eq!(z.push(1), Err(1));
-    println!("ok");
+impl<T, const N: usize> Default for Stack<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 ```
 
@@ -2108,6 +2255,8 @@ fn main() {
     println!("{}", m.0);
 }
 ```
+
+▶ Run: `cargo run -p advanced-02-traits-generics --example s10a_quiz_from_literal_fallback`
 
 - **A.** E0283: two impls fit the literal, so annotations are needed.
 - **B.** It prints `5`: the ambiguous literal falls back to `i32`, and `From<i32>` exists.

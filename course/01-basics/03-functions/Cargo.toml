@@ -1,0 +1,12 @@
+[package]
+name = "basics-03-functions"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Functions and expressions"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-03-functions --features solutions
+solutions = []
+
+[dependencies]

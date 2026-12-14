@@ -1,0 +1,12 @@
+[package]
+name = "basics-01-variables"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Variables, mutability, shadowing and constants"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-01-variables --features solutions
+solutions = []
+
+[dependencies]

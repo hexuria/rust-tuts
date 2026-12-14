@@ -1,0 +1,12 @@
+[package]
+name = "patterns-00-overview"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Rust Design Patterns"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-00-overview --features solutions
+solutions = []
+
+[dependencies]

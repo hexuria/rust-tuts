@@ -1,0 +1,16 @@
+[package]
+name = "advanced-08-macros"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Macros: from macro_rules to derive"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-08-macros --features solutions
+solutions = []
+
+[dependencies]
+advanced-08-macros-derive = { path = "derive" }
+syn = { workspace = true }
+quote = { workspace = true }
+proc-macro2 = { workspace = true }

@@ -1,0 +1,12 @@
+[package]
+name = "patterns-03-typestate"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Typestate"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-03-typestate --features solutions
+solutions = []
+
+[dependencies]

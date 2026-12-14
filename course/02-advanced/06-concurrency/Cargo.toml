@@ -1,0 +1,12 @@
+[package]
+name = "advanced-06-concurrency"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Fearless concurrency"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-06-concurrency --features solutions
+solutions = []
+
+[dependencies]

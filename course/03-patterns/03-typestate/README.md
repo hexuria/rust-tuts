@@ -4,6 +4,15 @@
 
 Most APIs check "is this object in the right state?" at runtime and return an error or panic when it isn't. Typestate moves that check into the type system: each state is a different type, each transition consumes the old value and returns a new one, and calling an operation in the wrong state is a compile error. Rust is unusually good at this because move semantics make the old state unusable after a transition, and zero-sized marker types make the whole thing free at runtime. This page covers the mechanics, the sharp edges (derives, `Drop`, runtime-known state) and when an ordinary enum is the better tool. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is the Cargo package `patterns-03-typestate` (run the commands from the repository root).
+
+- Every runnable code block is an example in [examples/](examples/). The line under the block names it: `cargo run -p patterns-03-typestate --example <name>`. Examples with deterministic output record it in an `// expect-stdout:` header.
+- Every block that must fail to compile (or warn) is in [snippets/](snippets/), with the error code it must produce in its first lines. For quizzes the link sits inside the answer, so it does not give the answer away.
+- The exercises of section 9 are in [src/exercises.rs](src/exercises.rs): fill in the `todo!()`s and run `cargo test -p patterns-03-typestate`. Reference solutions are in [src/solutions.rs](src/solutions.rs) (`cargo test -p patterns-03-typestate --features solutions`).
+- `cargo xtask check course/03-patterns/03-typestate` runs every example, compiles every snippet and runs the tests against the solutions.
+
 **Sections:** [1 · The idea](#s1) · [2 · Types per state vs markers](#s2) · [3 · Per-state impl blocks](#s3) · [4 · Sealed state traits](#s4) · [5 · Typestate builders](#s5) · [6 · Runtime state](#s6) · [7 · Real world, must_use, Drop](#s7) · [8 · Costs and limits](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -57,6 +66,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s01_runtime_phase_checks`
+
 Every method starts with a guard, every caller has to handle an error that only exists because the API allows the call at all, and the mistake shows up when the code runs (maybe only on a rare path). Typestate removes the guards by making each phase its own type and letting each type expose only the operations that are legal in that phase:
 
 ```rust
@@ -101,6 +112,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s01_typestate_response`
+
 There is no phase field, no guard and no `Result`. A header after the body is not a runtime error any more, it simply is not a method of `Body`:
 
 ```rust
@@ -124,6 +137,8 @@ fn main() {
     println!("{}", b.out);
 }
 ```
+
+▶ Must fail with E0599: [snippets/s01_header_after_body.rs](snippets/s01_header_after_body.rs)
 
 ```text
 error[E0599]: no method named `header` found for struct `Body` in the current scope
@@ -168,6 +183,8 @@ fn main() {
 
 Right. `body` takes `self`, so the first call moves `h`. rustc even adds a note pointing at the receiver: "`Headers::body` takes ownership of the receiver `self`, which moves `h`". This is the move semantics doing the second half of typestate's job.
 
+▶ Must fail with E0382: [snippets/quiz_s01_two_bodies.rs](snippets/quiz_s01_two_bodies.rs)
+
 </details>
 
 ### The Copy hole
@@ -207,6 +224,8 @@ fn main() {
 **B.** `Used { id: 7 } Used { id: 7 }`
 
 Right. With `Copy`, passing `t` by value copies it, so `t` is still usable and the ticket is redeemed twice. Never make a typestate type (or a state that is supposed to be consumed) `Copy`, and think twice about `Clone`: cloning a state is a deliberate way to fork it.
+
+▶ Run: `cargo run -p patterns-03-typestate --example quiz_s01_copy_hole`
 
 </details>
 
@@ -255,6 +274,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s02_struct_per_state`
+
 A `Draft` has no URL and no reviewer, and the types say so. The cost is duplication: anything common to all states (an id, an author, a `word_count()` method) has to be written once per struct or factored into a shared inner struct.
 
 ### One generic struct, zero-sized markers
@@ -302,6 +323,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s02_generic_markers`
+
 The markers cost nothing: `Conn<Open>` has exactly the layout of its `String`. A transition like `open` compiles down to moving the same bytes into a value of a different type, and after optimisation usually to nothing at all. The state lives entirely in the type checker.
 
 > Shadowing (`let mut c = c.open();`) is the idiomatic way to write a chain of transitions over several statements. The name stays the same while the type changes, and the old value is moved out anyway, so nothing can refer to it by accident.
@@ -336,6 +359,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s02_markers_with_data`
+
 Now `session()` needs no `Option` and no `unwrap`: in the `Connected` state the session is always present, and in the `Disconnected` state it does not exist.
 
 **Quiz:** On a 64-bit target, what does this print?
@@ -365,6 +390,8 @@ fn main() {
 
 Right. Each instantiation is its own type with its own layout. `Client<Disconnected>` is just the `String` (24 bytes); `Client<Connected>` adds the `u64`. Unlike an enum, no instantiation pays for the largest state, and there is no discriminant.
 
+▶ Run: `cargo run -p patterns-03-typestate --example quiz_s02_state_sizes`
+
 </details>
 
 **Quiz:** You drop the `PhantomData` field because "the markers are empty anyway". What happens?
@@ -389,6 +416,8 @@ fn main() {}
 **B.** Compile error E0392: type parameter `S` is never used
 
 Right. Rust rejects unused type parameters on structs (they would leave variance undefined). The help line suggests "using a marker such as `PhantomData`", which is exactly what typestate does.
+
+▶ Must fail with E0392: [snippets/quiz_s02_missing_phantomdata.rs](snippets/quiz_s02_missing_phantomdata.rs)
 
 </details>
 
@@ -460,6 +489,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s03_impl_shapes`
+
 The `into_state` helper is worth copying. Without it, every transition repeats the struct literal with all its fields. Keep it private so that only your module can change states. If it were public, any caller could write `conn.into_state::<Open>()` and skip the real transition.
 
 > Struct update syntax does not work for this: `Conn { _s: PhantomData, ..self }` fails with E0308 (expected `Conn<Open>`, found `Conn<Closed>`), because `..base` must have the same type as the struct being built. Changing the type parameter through `..` is the unstable `type_changing_struct_update` feature. Until then, spell out the fields once in a helper.
@@ -489,6 +520,8 @@ fn main() {
     c.send("hi");
 }
 ```
+
+▶ Must fail with E0599: [snippets/s03_wrong_state_call.rs](snippets/s03_wrong_state_call.rs)
 
 ```text
 error[E0599]: no method named `send` found for struct `Conn<Closed>` in the current scope
@@ -544,6 +577,8 @@ fn main() {
 
 Right. Generic functions are checked once, against their bounds, not per call site. Inside `ping`, `S` could be any type, so the `CanSend`-gated method is not available. Write `fn ping<S: CanSend>(c: &mut Conn<S>)` and it compiles and prints `1`.
 
+▶ Must fail with E0599: [snippets/quiz_s03_generic_helper_bound.rs](snippets/quiz_s03_generic_helper_bound.rs)
+
 </details>
 
 ### Transitions that can fail
@@ -590,6 +625,8 @@ fn main() {
     println!("open: {}", open.addr); // open: db:5432
 }
 ```
+
+▶ Run: `cargo run -p patterns-03-typestate --example s03_fallible_transition`
 
 <a id="s4"></a>
 
@@ -662,6 +699,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s04_sealed_state_trait`
+
 Associated constants (or associated functions) on the state trait give each state compile-time metadata: a display name, a protocol code, a flag. Generic code reads them through the type parameter (`S::NAME`), with no runtime tag. The `S: State` bound on the struct itself is optional; many crates put it only on the impls. Putting it on the struct documents the closed set but forces the bound to be repeated on every `impl`.
 
 Outside the module, nobody can add a state:
@@ -680,6 +719,8 @@ impl conn::State for Hacked { const NAME: &'static str = "hacked"; }
 
 fn main() {}
 ```
+
+▶ Must fail with E0277: [snippets/s04_outside_state_rejected.rs](snippets/s04_outside_state_rejected.rs)
 
 ```text
 error[E0277]: the trait bound `Hacked: Sealed` is not satisfied
@@ -717,6 +758,8 @@ fn main() {
 
 Right. `#[derive(Clone)]` generates `impl<S: Clone> Clone for Conn<S>`, bounding every type parameter even when the field is only `PhantomData<S>`. `Open` isn't `Clone`, so `Conn<Open>` isn't either. rustc's help says "consider manually implementing the trait to avoid undesired bounds". Same story for `Debug`, `PartialEq`, `Default` and `Hash`.
 
+▶ Must fail with E0599: [snippets/quiz_s04_derive_clone_bounds.rs](snippets/quiz_s04_derive_clone_bounds.rs)
+
 </details>
 
 **Quiz:** What does this print?
@@ -745,6 +788,8 @@ fn main() {
 **A.** `1:state-1 2:bee`
 
 Right. Associated consts and functions are resolved per type at compile time. `B` overrides the default `label`; `A` uses it with its own `CODE`. The turbofish supplies `S` since there is no argument to infer it from.
+
+▶ Run: `cargo run -p patterns-03-typestate --example quiz_s04_assoc_consts`
 
 </details>
 
@@ -806,6 +851,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s05_typestate_builder`
+
 Note that the "present" type holds the value (`Url(String)`), so `build` reads `self.url.0` with no `Option` and no `unwrap`. The marker-with-data trick from section 2 is what removes the last runtime check.
 
 **Quiz:** What happens if the caller forgets `.url(...)`?
@@ -843,6 +890,8 @@ fn main() {
 
 Right. The type of `ClientBuilder::new().timeout_secs(5)` is still `ClientBuilder<NoUrl>`, which has no `build`. The note "the method was found for `ClientBuilder<Url>`" points at the missing step, which is why the parameter and marker names matter.
 
+▶ Must fail with E0599: [snippets/quiz_s05_forgot_url.rs](snippets/quiz_s05_forgot_url.rs)
+
 </details>
 
 **Quiz:** A caller sets the URL twice, perhaps to override a default. What happens?
@@ -876,6 +925,8 @@ fn main() {
 **C.** E0599: no method named `url` found for struct `ClientBuilder<Url>`
 
 Right. `url` is defined only on `ClientBuilder<NoUrl>`, so a second call does not exist. Whether that is a feature (no silent overrides) or a nuisance (layered defaults) is a design decision. If overriding should be allowed, also define `url` on `impl<U> ClientBuilder<U>` returning `ClientBuilder<Url>`, and drop the one on `NoUrl`.
+
+▶ Must fail with E0599: [snippets/quiz_s05_url_twice.rs](snippets/quiz_s05_url_twice.rs)
 
 </details>
 
@@ -915,6 +966,8 @@ fn main() {
     println!("{}", posts.len());
 }
 ```
+
+▶ Must fail with E0308: [snippets/s06_mixed_states_vec.rs](snippets/s06_mixed_states_vec.rs)
 
 ```text
 error[E0308]: mismatched types
@@ -1002,6 +1055,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-03-typestate --example s06_enum_boundary`
+
 ```text
 b <- hello
 error: invalid command while open
@@ -1050,6 +1105,8 @@ fn main() {
 
 Right. Matching on the `(state, command)` pair makes the compiler enumerate every combination, so a transition you forgot to decide about is a compile error. That is the runtime counterpart of typestate's guarantee: you must say what happens for each pair, even if the answer is "reject it".
 
+▶ Must fail with E0004: [snippets/quiz_s06_missing_arm.rs](snippets/quiz_s06_missing_arm.rs)
+
 </details>
 
 ### Where the boundary goes
@@ -1093,6 +1150,8 @@ fn main() {
     p.submit(); // the reviewed post is dropped on the spot
 }
 ```
+
+▶ Compiles with a warning: [snippets/s07_must_use_transition.rs](snippets/s07_must_use_transition.rs)
 
 ```text
 warning: unused return value of `Post::<Draft>::submit` that must be used
@@ -1138,6 +1197,8 @@ fn main() {
 
 Right. A `Drop` impl must cover the type with the same generic parameters as its definition: `impl<S> Drop for Conn<S>`. Per-state cleanup has to dispatch inside that one impl (for example on an associated const of a `State` trait) or live in a field that only some states have.
 
+▶ Must fail with E0366: [snippets/quiz_s07_specialized_drop.rs](snippets/quiz_s07_specialized_drop.rs)
+
 </details>
 
 The second collision: once `Conn<S>` implements `Drop`, transitions can no longer move fields out of `self`, because that would leave a half-empty value for the destructor to see:
@@ -1161,6 +1222,8 @@ impl Conn<Closed> {
 
 fn main() {}
 ```
+
+▶ Must fail with E0509: [snippets/s07_drop_blocks_moves.rs](snippets/s07_drop_blocks_moves.rs)
 
 ```text
 error[E0509]: cannot move out of type `Conn<Closed>`, which implements the `Drop` trait
@@ -1210,6 +1273,8 @@ fn main() {
     } // t2: dropped before commit, rolling back
 }
 ```
+
+▶ Run: `cargo run -p patterns-03-typestate --example s07_txn_rollback_on_drop`
 
 This combination is the practical answer to "must call finish": typestate rules out wrong orderings at compile time, `#[must_use]` catches the obvious discard, and `Drop` handles the rest at runtime. It is the same idea as the RAII guards on the [next page](../04-raii/README.md). Some crates go further with a "drop bomb" that panics in `Drop` unless defused; that turns a forgotten `commit` into a loud failure, but panicking in a destructor during unwinding aborts the process, so keep it to debug builds or tests.
 
@@ -1274,6 +1339,8 @@ fn main() {
 
 Right. `mut` lets you assign a new value of the *same* type. `c` has type `Conn<Closed>` and `c.open()` is `Conn<Open>`. A variable's type cannot depend on a runtime condition; wrap the states in an enum if it must.
 
+▶ Must fail with E0308: [snippets/quiz_s08_conditional_transition.rs](snippets/quiz_s08_conditional_transition.rs)
+
 </details>
 
 ### Const generic flags
@@ -1313,6 +1380,8 @@ fn main() {
     println!("{}", r.send_private());  // GET /status (token s3cret)
 }
 ```
+
+▶ Run: `cargo run -p patterns-03-typestate --example s08_const_bool_flag`
 
 The limits: stable Rust only accepts integers, `bool` and `char` as const generic parameter types (an enum like `const S: ConnState` needs the unstable `adt_const_params` feature), and a const flag cannot carry data the way `Url(String)` did in the builder. Notice the `token: Option<String>` above: even in `Request<true>` the compiler does not know it is `Some`, so an `unwrap`-like fallback crept back in. A marker type `Authed(String)` would have avoided that.
 
@@ -1361,6 +1430,8 @@ Right. The next state depends on which frame arrives, so the loop holds "one of 
 
 ## Exercises
 
+Work in [src/exercises.rs](src/exercises.rs): the types and method signatures are given (the tests need them to compile), the bodies are `todo!()`. Check your work with `cargo test -p patterns-03-typestate`. The reference solution is [src/solutions.rs](src/solutions.rs), tested with `cargo test -p patterns-03-typestate --features solutions`; its `compile_fail` doctests check the compile-time half of each exercise (for example that `Door<Locked>` has no `open`).
+
 ### 1. A door with three states [Level 1]
 
 Model a door that is `Closed`, `Open` or `Locked` as `Door<S>` with zero-sized markers. Allowed transitions: `Closed` to `Open` (`open`), `Open` to `Closed` (`close`), `Closed` to `Locked` (`lock`), `Locked` to `Closed` (`unlock`). Every transition appends its name to a `log: Vec<&'static str>` carried along. Add a `log()` getter available in every state. Check that `Door<Locked>` has no `open` (try it, then delete the line).
@@ -1376,50 +1447,73 @@ Write a private `impl<S> Door<S> { fn go<T>(mut self, step: &'static str) -> Doo
 <summary>Show solution</summary>
 
 ```rust
-use std::marker::PhantomData;
+pub mod door {
+    use std::marker::PhantomData;
 
-struct Closed;
-struct Open;
-struct Locked;
+    pub struct Closed;
+    pub struct Open;
+    pub struct Locked;
 
-struct Door<S> {
-    log: Vec<&'static str>,
-    _s: PhantomData<S>,
-}
-
-impl<S> Door<S> {
-    fn go<T>(mut self, step: &'static str) -> Door<T> {
-        self.log.push(step);
-        Door { log: self.log, _s: PhantomData }
+    pub struct Door<S> {
+        log: Vec<&'static str>,
+        _s: PhantomData<S>,
     }
-    fn log(&self) -> &[&'static str] { &self.log }
-}
 
-impl Door<Closed> {
-    fn new() -> Self { Door { log: Vec::new(), _s: PhantomData } }
-    fn open(self) -> Door<Open> { self.go("open") }
-    fn lock(self) -> Door<Locked> { self.go("lock") }
-}
+    impl<S> Door<S> {
+        // Private: only this module can change the state.
+        fn go<T>(mut self, step: &'static str) -> Door<T> {
+            self.log.push(step);
+            Door {
+                log: self.log,
+                _s: PhantomData,
+            }
+        }
 
-impl Door<Open> {
-    fn close(self) -> Door<Closed> { self.go("close") }
-}
+        /// The names of the transitions taken so far, in order.
+        pub fn log(&self) -> &[&'static str] {
+            &self.log
+        }
+    }
 
-impl Door<Locked> {
-    fn unlock(self) -> Door<Closed> { self.go("unlock") }
-}
+    impl Door<Closed> {
+        /// A new closed door with an empty log.
+        pub fn new() -> Self {
+            Door {
+                log: Vec::new(),
+                _s: PhantomData,
+            }
+        }
+        pub fn open(self) -> Door<Open> {
+            self.go("open")
+        }
+        pub fn lock(self) -> Door<Locked> {
+            self.go("lock")
+        }
+    }
 
-fn main() {
-    let d = Door::new().open().close().lock();
-    // d.open(); // E0599: no method named `open` found for struct `Door<Locked>`
-    let d = d.unlock().open();
-    assert_eq!(d.log(), ["open", "close", "lock", "unlock", "open"]);
-    assert_eq!(std::mem::size_of::<Door<Locked>>(), std::mem::size_of::<Vec<&str>>());
-    println!("ok");
+    impl Default for Door<Closed> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl Door<Open> {
+        pub fn close(self) -> Door<Closed> {
+            self.go("close")
+        }
+    }
+
+    impl Door<Locked> {
+        pub fn unlock(self) -> Door<Closed> {
+            self.go("unlock")
+        }
+    }
 }
 ```
 
-The generic helper does the bookkeeping once; the per-state impls only decide which transitions exist. The size check confirms the state costs nothing.
+▶ This is module `door` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-03-typestate --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
+
+The generic helper does the bookkeeping once; the per-state impls only decide which transitions exist. The size test in `tests/exercises.rs` confirms the state costs nothing.
 
 </details>
 
@@ -1438,13 +1532,19 @@ Put a `Job<S>` in a module `job` with states `Queued`, `Running` and `Done`. Sea
 <summary>Show solution</summary>
 
 ```rust
-mod job {
+pub mod job {
     use std::fmt;
     use std::marker::PhantomData;
 
-    mod sealed { pub trait Sealed {} }
+    mod sealed {
+        pub trait Sealed {}
+    }
 
-    pub trait State: sealed::Sealed { const NAME: &'static str; }
+    pub trait State: sealed::Sealed {
+        const NAME: &'static str;
+    }
+
+    /// States in which a job may be cancelled.
     pub trait Cancellable: State {}
 
     pub struct Queued;
@@ -1454,52 +1554,71 @@ mod job {
     impl sealed::Sealed for Queued {}
     impl sealed::Sealed for Running {}
     impl sealed::Sealed for Done {}
-    impl State for Queued { const NAME: &'static str = "queued"; }
-    impl State for Running { const NAME: &'static str = "running"; }
-    impl State for Done { const NAME: &'static str = "done"; }
+    impl State for Queued {
+        const NAME: &'static str = "queued";
+    }
+    impl State for Running {
+        const NAME: &'static str = "running";
+    }
+    impl State for Done {
+        const NAME: &'static str = "done";
+    }
     impl Cancellable for Queued {}
     impl Cancellable for Running {}
 
-    pub struct Job<S: State> { id: u32, _s: PhantomData<S> }
+    pub struct Job<S: State> {
+        id: u32,
+        _s: PhantomData<S>,
+    }
 
     impl<S: State> Job<S> {
-        fn to<T: State>(self) -> Job<T> { Job { id: self.id, _s: PhantomData } }
-        pub fn state(&self) -> &'static str { S::NAME }
+        // Private: only this module can change the state.
+        fn to<T: State>(self) -> Job<T> {
+            Job {
+                id: self.id,
+                _s: PhantomData,
+            }
+        }
+        /// The state's name, read from the type parameter.
+        pub fn state(&self) -> &'static str {
+            S::NAME
+        }
     }
 
     impl Job<Queued> {
-        pub fn new(id: u32) -> Self { Job { id, _s: PhantomData } }
-        pub fn start(self) -> Job<Running> { self.to() }
+        pub fn new(id: u32) -> Self {
+            Job {
+                id,
+                _s: PhantomData,
+            }
+        }
+        pub fn start(self) -> Job<Running> {
+            self.to()
+        }
     }
 
     impl Job<Running> {
-        pub fn finish(self) -> Job<Done> { self.to() }
+        pub fn finish(self) -> Job<Done> {
+            self.to()
+        }
     }
 
     impl<S: Cancellable> Job<S> {
-        pub fn cancel(self) -> Job<Done> { self.to() }
+        pub fn cancel(self) -> Job<Done> {
+            self.to()
+        }
     }
 
+    // Hand-written so that the markers do not need to implement Debug.
     impl<S: State> fmt::Debug for Job<S> {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(f, "Job#{}<{}>", self.id, S::NAME)
         }
     }
 }
-
-use job::Job;
-
-fn main() {
-    let j = Job::new(7).start();
-    assert_eq!(format!("{j:?}"), "Job#7<running>");
-    let done = j.finish();
-    assert_eq!(done.state(), "done");
-    // done.cancel(); // E0599: the method `cancel` exists for struct `Job<job::Done>`, but its trait bounds were not satisfied
-    let early = Job::new(8).cancel();
-    assert_eq!(format!("{early:?}"), "Job#8<done>");
-    println!("ok");
-}
 ```
+
+▶ This is module `job` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-03-typestate --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 The sealed supertrait closes the set of states; `Cancellable` selects a subset; the hand-written `Debug` avoids the `S: Debug` bound a derive would add. The `to` helper is private to the module, so callers cannot jump states.
 
@@ -1520,59 +1639,82 @@ Use `struct Missing;` and `struct Set<T>(T);`. Put `host` on `impl<P> ServerBuil
 <summary>Show solution</summary>
 
 ```rust
-struct Missing;
-struct Set<T>(T);
+pub mod server {
+    /// A required field that has not been set yet.
+    pub struct Missing;
+    /// A required field that has been set.
+    pub struct Set<T>(pub T);
 
-struct ServerBuilder<H, P> {
-    host: H,
-    port: P,
-    workers: usize,
-}
-
-#[derive(Debug, PartialEq)]
-struct Server {
-    host: String,
-    port: u16,
-    workers: usize,
-}
-
-impl ServerBuilder<Missing, Missing> {
-    fn new() -> Self { ServerBuilder { host: Missing, port: Missing, workers: 4 } }
-}
-
-impl<P> ServerBuilder<Missing, P> {
-    fn host(self, h: &str) -> ServerBuilder<Set<String>, P> {
-        ServerBuilder { host: Set(h.to_string()), port: self.port, workers: self.workers }
+    pub struct ServerBuilder<H, P> {
+        host: H,
+        port: P,
+        workers: usize,
     }
-}
 
-impl<H> ServerBuilder<H, Missing> {
-    fn port(self, p: u16) -> ServerBuilder<H, Set<u16>> {
-        ServerBuilder { host: self.host, port: Set(p), workers: self.workers }
+    #[derive(Debug, PartialEq)]
+    pub struct Server {
+        pub host: String,
+        pub port: u16,
+        pub workers: usize,
     }
-}
 
-impl<H, P> ServerBuilder<H, P> {
-    fn workers(mut self, n: usize) -> Self { self.workers = n; self }
-}
-
-impl ServerBuilder<Set<String>, Set<u16>> {
-    fn build(self) -> Server {
-        Server { host: self.host.0, port: self.port.0, workers: self.workers }
+    impl ServerBuilder<Missing, Missing> {
+        /// No host, no port, 4 workers.
+        pub fn new() -> Self {
+            ServerBuilder {
+                host: Missing,
+                port: Missing,
+                workers: 4,
+            }
+        }
     }
-}
 
-fn main() {
-    let a = ServerBuilder::new().host("localhost").port(8080).build();
-    let b = ServerBuilder::new().port(8080).workers(16).host("localhost").build();
-    assert_eq!(a, Server { host: "localhost".into(), port: 8080, workers: 4 });
-    assert_eq!(b.workers, 16);
-    assert_eq!((b.host.as_str(), b.port), ("localhost", 8080));
-    // ServerBuilder::new().host("a").build();          // E0599: no `build` on ServerBuilder<Set<String>, Missing>
-    // ServerBuilder::new().port(1).port(2);            // E0599: no `port` on ServerBuilder<Missing, Set<u16>>
-    println!("ok");
+    impl Default for ServerBuilder<Missing, Missing> {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl<P> ServerBuilder<Missing, P> {
+        pub fn host(self, h: &str) -> ServerBuilder<Set<String>, P> {
+            ServerBuilder {
+                host: Set(h.to_string()),
+                port: self.port,
+                workers: self.workers,
+            }
+        }
+    }
+
+    impl<H> ServerBuilder<H, Missing> {
+        pub fn port(self, p: u16) -> ServerBuilder<H, Set<u16>> {
+            ServerBuilder {
+                host: self.host,
+                port: Set(p),
+                workers: self.workers,
+            }
+        }
+    }
+
+    impl<H, P> ServerBuilder<H, P> {
+        pub fn workers(mut self, n: usize) -> Self {
+            self.workers = n;
+            self
+        }
+    }
+
+    impl ServerBuilder<Set<String>, Set<u16>> {
+        pub fn build(self) -> Server {
+            Server {
+                host: self.host.0,
+                port: self.port.0,
+                workers: self.workers,
+            }
+        }
+    }
 }
 ```
+
+▶ This is module `server` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-03-typestate --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 One type parameter per required field gives order independence for free: the setters are generic over the *other* parameter. With n required fields this scales linearly in impl blocks rather than exponentially in states, which is what derive crates like `typed-builder` generate for you.
 
@@ -1580,7 +1722,7 @@ One type parameter per required field gives order independence for free: the set
 
 ### 4. Typed core, enum shell, rollback on drop [Level 4]
 
-Build an upload with states `Pending`, `Sending` and `Committed`. The typed API: `Upload::new(name)` gives `Upload<Pending>`; `start` goes to `Sending`; `chunk(&mut self, bytes: usize)` is only on `Sending` and adds to a byte count; `commit` goes to `Committed` and returns the total. If an upload is dropped before commit, it must record `"aborted <name> after <n> bytes"` in a shared event log (`Rc<RefCell<Vec<String>>>`), and a commit records `"committed <name> <n>"`. Then write an enum `AnyUpload` and a function `run(cmds: &[&str], log) -> Result<usize, String>` that drives one upload from text commands (`"start"`, `"chunk N"`, `"commit"`) and rejects a command that is invalid in the current state with an error (the upload then gets dropped and aborts).
+Build an upload with states `Pending` and `Sending`. The typed API: `Upload::new(name, &log)` gives `Upload<Pending>`; `start` goes to `Sending`; `chunk(&mut self, bytes: usize)` is only on `Sending` and adds to a byte count; `commit(self)` consumes the upload and returns the total (the committed state needs no type of its own, because nothing can be done with a committed upload). If an upload is dropped before commit, it must record `"aborted <name> after <n> bytes"` in a shared event log (`Rc<RefCell<Vec<String>>>`), and a commit records `"committed <name> <n>"`. Then write an enum `AnyUpload` and a function `run(name: &str, cmds: &[&str], log: &Log) -> Result<usize, String>` that drives one upload from text commands (`"start"`, `"chunk N"`, `"commit"`) and rejects a command that is invalid in the current state with an error (the upload then gets dropped and aborts).
 
 <details>
 <summary>Hint</summary>
@@ -1593,99 +1735,105 @@ Avoid E0509 by putting `Drop` on an inner `Inner { name, bytes, done, log }` and
 <summary>Show solution</summary>
 
 ```rust
-use std::cell::RefCell;
-use std::marker::PhantomData;
-use std::rc::Rc;
+pub mod upload {
+    use std::cell::RefCell;
+    use std::marker::PhantomData;
+    use std::rc::Rc;
 
-type Log = Rc<RefCell<Vec<String>>>;
+    /// The shared event log.
+    pub type Log = Rc<RefCell<Vec<String>>>;
 
-struct Inner { name: String, bytes: usize, done: bool, log: Log }
+    // Drop lives here, not on Upload<S>, so transitions can move `inner` (no E0509).
+    struct Inner {
+        name: String,
+        bytes: usize,
+        done: bool,
+        log: Log,
+    }
 
-impl Drop for Inner {
-    fn drop(&mut self) {
-        if !self.done {
-            self.log.borrow_mut().push(format!("aborted {} after {} bytes", self.name, self.bytes));
+    impl Drop for Inner {
+        fn drop(&mut self) {
+            if !self.done {
+                let msg = format!("aborted {} after {} bytes", self.name, self.bytes);
+                self.log.borrow_mut().push(msg);
+            }
         }
     }
-}
 
-struct Pending;
-struct Sending;
+    pub struct Pending;
+    pub struct Sending;
 
-#[must_use = "an upload that is not committed is aborted on drop"]
-struct Upload<S> { inner: Inner, _s: PhantomData<S> }
-
-impl Upload<Pending> {
-    fn new(name: &str, log: &Log) -> Self {
-        let inner = Inner { name: name.into(), bytes: 0, done: false, log: Rc::clone(log) };
-        Upload { inner, _s: PhantomData }
+    #[must_use = "an upload that is not committed is aborted on drop"]
+    pub struct Upload<S> {
+        inner: Inner,
+        _s: PhantomData<S>,
     }
-    fn start(self) -> Upload<Sending> { Upload { inner: self.inner, _s: PhantomData } }
-}
 
-impl Upload<Sending> {
-    fn chunk(&mut self, bytes: usize) { self.inner.bytes += bytes; }
-    fn commit(mut self) -> usize {
-        self.inner.done = true;
-        let n = self.inner.bytes;
-        self.inner.log.borrow_mut().push(format!("committed {} {n}", self.inner.name));
-        n
-    }
-}
-
-enum AnyUpload {
-    Pending(Upload<Pending>),
-    Sending(Upload<Sending>),
-}
-
-fn run(name: &str, cmds: &[&str], log: &Log) -> Result<usize, String> {
-    let mut state = AnyUpload::Pending(Upload::new(name, log));
-    for cmd in cmds {
-        let mut parts = cmd.split_whitespace();
-        state = match (state, parts.next(), parts.next()) {
-            (AnyUpload::Pending(u), Some("start"), None) => AnyUpload::Sending(u.start()),
-            (AnyUpload::Sending(mut u), Some("chunk"), Some(n)) => {
-                let n: usize = n.parse().map_err(|_| format!("bad size {n}"))?;
-                u.chunk(n);
-                AnyUpload::Sending(u)
+    impl Upload<Pending> {
+        pub fn new(name: &str, log: &Log) -> Self {
+            let inner = Inner {
+                name: name.into(),
+                bytes: 0,
+                done: false,
+                log: Rc::clone(log),
+            };
+            Upload {
+                inner,
+                _s: PhantomData,
             }
-            (AnyUpload::Sending(u), Some("commit"), None) => return Ok(u.commit()),
-            (_, _, _) => return Err(format!("invalid command {cmd:?}")),
-        };
-    }
-    Err("input ended before commit".into())
-}
-
-fn main() {
-    let log: Log = Rc::new(RefCell::new(Vec::new()));
-
-    // Typed API, used directly.
-    let mut u = Upload::new("a.txt", &log).start();
-    u.chunk(10);
-    u.chunk(5);
-    assert_eq!(u.commit(), 15);
-
-    // Typed API, dropped early.
-    {
-        let mut u = Upload::new("b.txt", &log).start();
-        u.chunk(3);
+        }
+        pub fn start(self) -> Upload<Sending> {
+            Upload {
+                inner: self.inner,
+                _s: PhantomData,
+            }
+        }
     }
 
-    // Runtime-driven through the enum.
-    assert_eq!(run("c.txt", &["start", "chunk 4", "chunk 6", "commit"], &log), Ok(10));
-    assert_eq!(run("d.txt", &["chunk 1"], &log), Err("invalid command \"chunk 1\"".to_string()));
-    assert_eq!(run("e.txt", &["start", "chunk 2"], &log), Err("input ended before commit".to_string()));
+    impl Upload<Sending> {
+        pub fn chunk(&mut self, bytes: usize) {
+            self.inner.bytes += bytes;
+        }
+        /// Records `"committed <name> <n>"` and returns the total byte count.
+        pub fn commit(mut self) -> usize {
+            self.inner.done = true;
+            let n = self.inner.bytes;
+            let msg = format!("committed {} {n}", self.inner.name);
+            self.inner.log.borrow_mut().push(msg);
+            n
+        }
+    }
 
-    assert_eq!(*log.borrow(), [
-        "committed a.txt 15",
-        "aborted b.txt after 3 bytes",
-        "committed c.txt 10",
-        "aborted d.txt after 0 bytes",
-        "aborted e.txt after 2 bytes",
-    ]);
-    println!("ok");
+    /// The runtime boundary: one upload whose state is known only at runtime.
+    pub enum AnyUpload {
+        Pending(Upload<Pending>),
+        Sending(Upload<Sending>),
+    }
+
+    /// Drives one upload from text commands: `"start"`, `"chunk N"`, `"commit"`.
+    pub fn run(name: &str, cmds: &[&str], log: &Log) -> Result<usize, String> {
+        let mut state = AnyUpload::Pending(Upload::new(name, log));
+        for cmd in cmds {
+            let mut words = cmd.split_whitespace();
+            let (verb, arg, extra) = (words.next(), words.next(), words.next());
+            state = match (state, verb, arg, extra) {
+                (AnyUpload::Pending(u), Some("start"), None, None) => AnyUpload::Sending(u.start()),
+                (AnyUpload::Sending(mut u), Some("chunk"), Some(n), None) => {
+                    let n: usize = n.parse().map_err(|_| format!("bad size {n}"))?;
+                    u.chunk(n);
+                    AnyUpload::Sending(u)
+                }
+                (AnyUpload::Sending(u), Some("commit"), None, None) => return Ok(u.commit()),
+                // Returning drops the upload, which records "aborted ...".
+                _ => return Err(format!("invalid command {cmd:?}")),
+            };
+        }
+        Err("input ended before commit".into())
+    }
 }
 ```
+
+▶ This is module `upload` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-03-typestate --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 The typed core makes `chunk` before `start` impossible for code that knows its state. The enum shell is the only place that can see an invalid command, and it turns that into an `Err`. Dropping the state on any early return runs `Inner::drop`, so every path ends in either "committed" or "aborted": typestate for ordering, `Drop` for the final step it cannot enforce.
 
@@ -1761,6 +1909,8 @@ fn main() {
 **A.** `2 4`
 
 Right. Each `unlock` increments `opens`, and the data travels through every transition, so it ends at 2. The vault is exactly one `u32`: the marker and `PhantomData` add nothing. Shadowing with `let v = ...` binds the final value to a fresh `v`, so nothing is used after a move.
+
+▶ Run: `cargo run -p patterns-03-typestate --example quiz_s10_vault`
 
 </details>
 

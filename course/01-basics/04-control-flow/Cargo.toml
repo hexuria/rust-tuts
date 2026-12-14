@@ -1,0 +1,12 @@
+[package]
+name = "basics-04-control-flow"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Control flow, properly"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-04-control-flow --features solutions
+solutions = []
+
+[dependencies]

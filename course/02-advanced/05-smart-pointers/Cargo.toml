@@ -1,0 +1,12 @@
+[package]
+name = "advanced-05-smart-pointers"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Smart pointers and interior mutability"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-05-smart-pointers --features solutions
+solutions = []
+
+[dependencies]

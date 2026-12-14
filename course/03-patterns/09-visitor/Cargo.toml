@@ -1,0 +1,12 @@
+[package]
+name = "patterns-09-visitor"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Visitor and enum dispatch"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-09-visitor --features solutions
+solutions = []
+
+[dependencies]

@@ -4,6 +4,15 @@
 
 The Visitor pattern exists so that you can add new operations over a fixed family of node types without touching the nodes. In Rust the first answer is almost always an enum and a `match`, and the Visitor trait comes back only for specific jobs: reusable traversal over big trees (syn, rustc), rebuilding trees (Fold), in-place rewrites (VisitMut) and decoupling a data format from a target type (serde). This page builds all of them on one small expression AST, then covers the expression problem, `#[non_exhaustive]` and what happens when a tree is a million levels deep. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is a Cargo package, `patterns-09-visitor`, in this directory.
+
+- Every runnable code block is a program in [`examples/`](examples/). Each block is followed by a line like `▶ Run: cargo run -p patterns-09-visitor --example s02_enum_and_match`.
+- Every block that is meant to fail to compile is in [`snippets/`](snippets/), with the error it must produce in its header. Each such block is followed by a `▶ Must fail with ...` link.
+- The exercises of section 9 are real code: write your answers in [`src/exercises.rs`](src/exercises.rs) and run `cargo test -p patterns-09-visitor`. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p patterns-09-visitor --features solutions`).
+- `cargo xtask check course/03-patterns/09-visitor` builds everything, runs every example and checks its output, checks that every snippet fails with the expected error, and runs the tests against the solutions.
+
 **Sections:** [1 · The problem](#s1) · [2 · Enum + match](#s2) · [3 · Expression problem](#s3) · [4 · Visitor trait](#s4) · [5 · Output and Fold](#s5) · [6 · VisitMut](#s6) · [7 · serde's Visitor](#s7) · [8 · Choosing](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -79,6 +88,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s01_gof_double_dispatch`
+
 Notice what the pattern really encodes: `Visitor` has one method per node kind, so the set of node kinds is **closed**. Adding a `Mul` node means adding `visit_mul` to the trait and to every visitor. The set of operations is **open**: a new operation is a new type, and no node changes. Rust has a built-in construct with exactly that profile: the enum.
 
 **Quiz:** Same node types as above. This visitor prints as it goes. What is the output?
@@ -110,6 +121,8 @@ fn main() {
     println!();
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s01_post_order_trace`
 
 - **A.** `add add 1 2 3`
 - **B.** `1 2 add 3 add`
@@ -216,6 +229,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s02_enum_and_match`
+
 Three things come for free that the OO Visitor has to work for:
 
 - **Exhaustiveness.** Every `match` must cover every variant. Add a variant and the compiler lists every operation you forgot (section 3 shows the error). The GoF version gets the same check only if `visitX` methods have no defaults.
@@ -251,6 +266,8 @@ help: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle
 3 |     Neg(Box<Expr>),
   |         ++++    +
 ```
+
+▶ Must fail with E0072: [snippets/s02_recursive_enum_infinite_size.rs](snippets/s02_recursive_enum_infinite_size.rs)
 
 `Box<Expr>` is one pointer wide, which breaks the cycle. Other indirections work too: `Vec<Expr>` for n-ary nodes (a function call's arguments), `Rc<Expr>` for shared subtrees, `&'a Expr` for trees allocated in an arena. With the four-variant `Expr` above, `size_of::<Expr>()` is 32 on a 64-bit target with rustc 1.97 (the `String` in `Var` is the largest payload at 24 bytes, plus the tag). That layout is not guaranteed, but one fact is: `Option<Box<T>>` is the same size as `Box<T>`, because a box is never null.
 
@@ -295,6 +312,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s02_display_f64`
+
 - **A.** `(1 - -(x * 2.5)) = 6`
 - **B.** `(1.0 - -(x * 2.5)) = 6.0`
 - **C.** `(1 - -(x * 2.5)) = -4`
@@ -319,6 +338,8 @@ fn main() {
     println!("{}", size_of::<Option<Box<Expr>>>() == size_of::<Box<Expr>>());
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s02_option_box_niche`
 
 - **A.** `true`
 - **B.** `false`: the `Option` needs a tag
@@ -384,6 +405,8 @@ note: `Expr` defined here
    = note: the matched value is of type `&Expr`
 ```
 
+▶ Must fail with E0004: [snippets/s03_new_variant_breaks_match.rs](snippets/s03_new_variant_breaks_match.rs)
+
 The trait-object design flips it. Each node type carries its own operations, and a new node type is purely additive:
 
 ```rust
@@ -416,6 +439,8 @@ fn main() {
     println!("{} = {}", e.show(), e.eval()); // (7 + sqrt(9)) = 10
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example s03_trait_object_nodes`
 
 But adding a `depth` operation now means editing the trait and every impl, including the ones in downstream crates you don't control. A default method doesn't help much: the default can't see the fields of a struct it doesn't know. Trait objects also can't easily do multi-node patterns (is my left child a `Num`?) without downcasting through `Any`.
 
@@ -555,6 +580,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s04_visitor_trait_walk`
+
 This is the shape of `syn::visit::Visit`: one `visit_*` method per syntax tree type (`visit_expr`, `visit_expr_binary`, `visit_item_fn`, and so on, well over a hundred of them), each defaulting to the free function of the same name in the `syn::visit` module, which visits that node's children. The code is generated from syn's type definitions and sits behind the `visit` cargo feature. Proc macros use it to find, say, every `.await` or every use of a lifetime in an item without writing the recursion. rustc's own AST and HIR visitors follow the same design, with default methods that call free functions named `walk_*`.
 
 ### Why the walk functions say `?Sized`
@@ -577,6 +604,8 @@ fn walk_list<V: Visitor>(v: &mut V, xs: &[f64]) {
 
 fn main() {}
 ```
+
+▶ Must fail with E0277: [snippets/quiz_s04_walk_without_unsized.rs](snippets/quiz_s04_walk_without_unsized.rs)
 
 - **A.** Compiles: `Self` is always a concrete type when the default runs
 - **B.** error[E0277]: the size for values of type `Self` cannot be known at compilation time
@@ -636,6 +665,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s04_forgot_walk`
+
 - **A.** `{"f": 2, "g": 1}`
 - **B.** `{"f": 1}`
 - **C.** `{}`
@@ -681,6 +712,8 @@ error: lifetime may not live long enough
   |         ^^^^^^^^^^^^^^^^^^^^^ argument requires that `'1` must outlive `'a`
 ```
 
+▶ Must fail to compile: [snippets/s04_cannot_store_borrowed_name.rs](snippets/s04_cannot_store_borrowed_name.rs) (a borrow checker error, which has no code)
+
 syn solves this by putting the tree's lifetime on the trait: `trait Visit<'ast>` with methods like `fn visit_expr(&mut self, i: &'ast Expr)`. Every node handed to the visitor lives for `'ast`, so a visitor can keep references:
 
 ```rust
@@ -723,6 +756,8 @@ fn main() {
     println!("{:?}", n.names); // ["a", "b"]
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example s04_visit_ast_lifetime`
 
 syn's `VisitMut` has no such lifetime: its nodes come in as `&mut`, and stashing many `&mut` borrows into the tree while still walking it is exactly what the borrow checker forbids.
 
@@ -792,6 +827,8 @@ fn main() {
     println!("{} = {:?}", e.accept(&mut Show), e.accept(&mut Eval { env: &env })); // (x / 4) = Some(2.5)
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example s05_visitor_with_output`
 
 Be honest about what this buys. `accept` is a `match` that forwards to methods, so `Show` is `show` from section 2 with extra steps. The trait earns its keep only if something generic consumes it (a driver that runs any `ExprVisitor`, or several visitors sharing helper code), or if you need to swap the visitor at runtime. Since the trait has an associated type, a `dyn ExprVisitor` must name it (`dyn ExprVisitor<Output = String>`), and `accept` as written is generic, so it is monomorphised per visitor and fully statically dispatched.
 
@@ -875,6 +912,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s05_fold`
+
 Two passes compose by function application, each pass is a small type that overrides one or two hooks, and the traversal code exists once. That is the real payoff of the Fold shape in a compiler with many passes.
 
 > Fold allocates a new `Box` for every rebuilt interior node even when nothing changed. That's usually fine. If it isn't, use `VisitMut` (section 6) to rewrite in place, or hold nodes in an arena and rewrite indices.
@@ -925,6 +964,8 @@ fn main() {
     println!("{}", show(&TopDown.fold_expr(e)));
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s05_top_down_fold`
 
 - **A.** `9`
 - **B.** `(3 * 3)`
@@ -1026,6 +1067,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s06_visit_mut`
+
 ### Borrow rules while visiting and mutating
 
 - **The visitor and the tree are separate borrows.** `&mut self` is the visitor's state; `&mut Expr` is a node. That separation is what makes in-place passes easy. A visitor that tries to also own or hold a `&mut` to the root while walking it will fight the borrow checker, so keep the tree out of the visitor's fields.
@@ -1050,6 +1093,8 @@ fn main() {
     if let Expr::Num(n) = e { println!("{n}"); }
 }
 ```
+
+▶ Must fail with E0507: [snippets/quiz_s06_move_out_of_mut_ref.rs](snippets/quiz_s06_move_out_of_mut_ref.rs)
 
 - **A.** Prints `1`: `**x` moves the grandchild out of its box
 - **B.** error[E0507]: cannot move out of `**x` which is behind a mutable reference
@@ -1105,6 +1150,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s06_simultaneous_rename`
+
 - **A.** `(a + b) 2`
 - **B.** `(b + b) 3`
 - **C.** `(b + b) 2`
@@ -1125,7 +1172,7 @@ Right. Each node is visited once and each rename looks up the original name, so 
 serde uses the word Visitor for a different problem, and it is the most widely used visitor in the ecosystem. There are N data formats (JSON, TOML, bincode, MessagePack...) and M target types. Writing N×M parsers is out of the question. serde puts a small **data model** between them: integers, strings, sequences, maps, options and so on.
 
 - A `Deserializer` (one per format) reads input and reports what it found by calling methods on a visitor: `visit_i64`, `visit_str`, `visit_seq`, `visit_map`, and others.
-- A `Visitor` (one per target type, usually generated by `#[derive(Deserialize)]`) says what to build from each of those. Its only required method is `expecting`, used for error messages; every `visit_*` has a default that returns an "invalid type" error.
+- A `Visitor` (one per target type, usually generated by `#[derive(Deserialize)]`) says what to build from each of those. Its only required method is `expecting`, used for error messages. Every `visit_*` method has a default: the narrow ones forward to a wider one (`visit_i8` to `visit_i64`, `visit_string` and `visit_borrowed_str` to `visit_str`), and the rest return an "invalid type" error.
 - A type's `Deserialize::deserialize` hands its visitor to the deserializer, with a hint: `deserialize_i64`, `deserialize_struct`, or `deserialize_any` for "whatever is there". Self-describing formats like JSON can honour `deserialize_any`; formats like bincode need the hint because the bytes don't say what they are.
 - Visitor methods take `self` by value (a visitor is used once), and compound data is pulled lazily through `SeqAccess::next_element` and `MapAccess::next_key`/`next_value`, which recursively deserialize the elements. The `'de` lifetime on `Visitor<'de>` lets `visit_borrowed_str` hand out `&'de str` slices of the input for zero-copy parsing.
 
@@ -1267,6 +1314,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s07_mini_serde`
+
 Adding a format means one `Deserializer` and its access types; every `Deserialize` type works with it immediately. Adding a type means one `Visitor`; it works with every format. The data model in the middle is the closed set (like the node kinds in a GoF Visitor), and both outer sides are open. Real serde's model has 29 types, and its traits add an associated error type per format and the `'de` lifetime, but the control flow is the same.
 
 **Quiz:** With the miniature above, what does `println!("{:?}", from_text::<Point>("7"));` print?
@@ -1308,6 +1357,8 @@ pub enum Expr {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s08_shapes_crate` (the library side alone; it compiles, and its `main` is empty)
+
 ```rust
 // another crate, depending on `shapes`
 use shapes::Expr;
@@ -1336,6 +1387,8 @@ note: `Expr` defined here
   = note: `Expr` is marked as non-exhaustive, so a wildcard `_` is necessary to match exhaustively
 ```
 
+▶ Must fail with E0004: [snippets/s08_non_exhaustive_downstream.rs](snippets/s08_non_exhaustive_downstream.rs) (a snippet is one crate, so it shows the same error with std's `#[non_exhaustive]` enum `std::sync::atomic::Ordering`; the two-crate version above was checked by hand with rustc 1.97)
+
 The trade-off is real: downstream users lose the "compiler lists every match to update" benefit, and their wildcard arm silently swallows the new variant. A visitor trait is a good companion: you ship `visit_new_thing` with a default that walks into it, so existing analyses keep traversing the new node without code changes. syn does both: its `Expr` enum is non-exhaustive, and its visitors gain methods as the syntax grows. Cargo's SemVer guide classifies adding a defaulted trait item as a minor change, with a small risk of breaking callers through method name ambiguity.
 
 **Quiz:** The enum and the match are in the **same** crate. What happens?
@@ -1358,6 +1411,8 @@ fn main() {
     println!("{}", eval(&Expr::Neg(Box::new(Expr::Num(4.0)))));
 }
 ```
+
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s08_non_exhaustive_same_crate`
 
 - **A.** error[E0004]: a wildcard `_` is necessary to match exhaustively
 - **B.** Prints `-4`
@@ -1393,6 +1448,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example quiz_s08_deep_drop_overflow` (runs the quiz in a child process, because the overflow aborts it)
+
 - **A.** Prints `built` and exits normally: building the chain is a loop, not recursion
 - **B.** Prints `built`, then aborts with a stack overflow
 - **C.** Aborts with a stack overflow before printing anything
@@ -1402,7 +1459,7 @@ fn main() {
 
 **B.** Prints `built`, then aborts with a stack overflow
 
-Right. Building is iterative, but when `e` goes out of scope at the end of `main`, dropping the outer `Box` drops its `Expr`, which drops its `Box`, and so on a million frames deep. The process prints `thread 'main' (2358) has overflowed its stack` (the number is the thread id) and `fatal runtime error: stack overflow, aborting`. A stack overflow is an abort, not a panic: it can't be caught with `catch_unwind`.
+Right. Building is iterative, but when `e` goes out of scope at the end of `main`, dropping the outer `Box` drops its `Expr`, which drops its `Box`, and so on a million frames deep. The process prints `thread 'main' (2358) has overflowed its stack` (the number is the thread id) and `fatal runtime error: stack overflow, aborting`. A stack overflow is an abort, not a panic: it can't be caught with `catch_unwind`. (The example for this quiz runs the program in a child process and checks exactly that: `built` on stdout, an unsuccessful exit, the two stack overflow lines on stderr, no panic message.)
 
 </details>
 
@@ -1476,6 +1533,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-09-visitor --example s08_explicit_stack`
+
 The result is 1 because each `Neg` then `+ 1` pair maps x to 1 - x, and an even number of those maps 1 back to 1. In a real crate you would put the dismantling loop in `impl Drop` for a wrapper type that owns the root (the AST node enum itself can't easily implement `Drop` and still be destructured by value). Other options: limit nesting depth in the parser and return an error (serde\_json's default recursion limit of 128 is the well-known example), run the pass on a thread with a bigger stack via `std::thread::Builder::stack_size`, or store the tree in an arena whose nodes refer to each other by index, so dropping the tree is dropping one `Vec`.
 
 > Visitor traits make iterative traversal awkward, because the recursion is in the walk functions and the overrides decide when to descend. If deep inputs are possible, either bound the depth up front or keep hot passes as explicit-stack loops over the enum.
@@ -1484,9 +1543,13 @@ The result is 1 because each `Neg` then `+ 1` pair maps x to 1 - x, and an even 
 
 ## Exercises
 
+Each exercise is a module (`ex1` to `ex4`) in [`src/exercises.rs`](src/exercises.rs), with the types already written and `todo!()` where your code goes. Check your work with `cargo test -p patterns-09-visitor` (the tests are in [`tests/exercises.rs`](tests/exercises.rs)). The reference solutions are the same modules in [`src/solutions.rs`](src/solutions.rs); `cargo test -p patterns-09-visitor --features solutions` runs the tests against them.
+
 ### 1. Add a variant and let the compiler guide you [Level 1]
 
 Start from the section 2 `Expr` with `eval` and `show`. Add `Pow(Box<Expr>, Box<Expr>)`, evaluated with `f64::powf` and shown as `(a ^ b)`. Fix every match the compiler reports, and also write `depth(e: &Expr) -> usize` (a leaf has depth 1). Check that `2 ^ (x + 1)` with x = 2 evaluates to 8 and has depth 3.
+
+In `ex1` the variant is already added (so the stub compiles), and the `Pow` arms of `eval` and `show` are `todo!()`. To see the compiler guide you, delete those two arms first: E0004 points at both matches.
 
 <details>
 <summary>Hint</summary>
@@ -1498,41 +1561,24 @@ Add the variant first and compile: E0004 points at `eval` and `show`. Don't add 
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
-#![allow(dead_code)]
-use std::collections::HashMap;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Op { Add, Sub, Mul, Div }
-impl Op {
-    fn apply(self, l: f64, r: f64) -> f64 {
-        match self { Op::Add => l + r, Op::Sub => l - r, Op::Mul => l * r, Op::Div => l / r }
-    }
-    fn symbol(self) -> &'static str {
-        match self { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", Op::Div => "/" }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Expr {
-    Num(f64),
-    Var(String),
-    Neg(Box<Expr>),
-    Bin(Box<Expr>, Op, Box<Expr>),
-    Pow(Box<Expr>, Box<Expr>),
-}
-
-fn eval(e: &Expr, env: &HashMap<String, f64>) -> Result<f64, String> {
+/// Evaluate `e`. `Pow` uses `f64::powf`. An unknown variable gives
+/// `Err("unbound variable <name>")`.
+pub fn eval(e: &Expr, env: &HashMap<String, f64>) -> Result<f64, String> {
     Ok(match e {
         Expr::Num(n) => *n,
-        Expr::Var(name) => *env.get(name).ok_or_else(|| format!("unbound variable {name}"))?,
+        Expr::Var(name) => *env
+            .get(name)
+            .ok_or_else(|| format!("unbound variable {name}"))?,
         Expr::Neg(inner) => -eval(inner, env)?,
         Expr::Bin(l, op, r) => op.apply(eval(l, env)?, eval(r, env)?),
         Expr::Pow(b, x) => eval(b, env)?.powf(eval(x, env)?),
     })
 }
 
-fn show(e: &Expr) -> String {
+/// Fully parenthesised text; `Pow` shows as `(a ^ b)`.
+pub fn show(e: &Expr) -> String {
     match e {
         Expr::Num(n) => n.to_string(),
         Expr::Var(name) => name.clone(),
@@ -1542,27 +1588,17 @@ fn show(e: &Expr) -> String {
     }
 }
 
-fn depth(e: &Expr) -> usize {
+/// Depth of the tree; a leaf has depth 1.
+pub fn depth(e: &Expr) -> usize {
     match e {
         Expr::Num(_) | Expr::Var(_) => 1,
         Expr::Neg(inner) => 1 + depth(inner),
         Expr::Bin(l, _, r) | Expr::Pow(l, r) => 1 + depth(l).max(depth(r)),
     }
 }
-
-fn main() {
-    let e = Expr::Pow(
-        Box::new(Expr::Num(2.0)),
-        Box::new(Expr::Bin(Box::new(Expr::Var("x".into())), Op::Add, Box::new(Expr::Num(1.0)))),
-    );
-    let env = HashMap::from([("x".to_string(), 2.0)]);
-    assert_eq!(show(&e), "(2 ^ (x + 1))");
-    assert_eq!(eval(&e, &env), Ok(8.0));
-    assert_eq!(depth(&e), 3);
-    assert_eq!(eval(&Expr::Var("y".into()), &env), Err("unbound variable y".to_string()));
-    println!("ok");
-}
 ```
+
+This is module `ex1` in [`src/solutions.rs`](src/solutions.rs).
 
 The or-pattern `Expr::Bin(l, _, r) | Expr::Pow(l, r)` works because both alternatives bind `l` and `r` with the same types. Each new operation over the enum is a free function; each new variant is a guided edit.
 
@@ -1570,7 +1606,7 @@ The or-pattern `Expr::Bin(l, _, r) | Expr::Pow(l, r)` works because both alterna
 
 ### 2. A pruning visitor that borrows from the tree [Level 2]
 
-Using a syn-style `Visit<'ast>` trait over an AST with `Num`, `Var`, `Add` and `Call { func, args }`, write a `FreeVars` visitor that collects distinct variable names as `&'ast str`, in first-occurrence order, but ignores everything inside calls to `debug(...)`. Override only the methods you need.
+Using a syn-style `Visit<'ast>` trait over an AST with `Num`, `Var`, `Add` and `Call { func, args }`, write a `FreeVars` visitor that collects distinct variable names as `&'ast str`, in first-occurrence order, but ignores everything inside calls to `debug(...)`. Override only the methods you need. In `ex2` the trait, walk functions and `free_vars(e)` driver are given; fill in the two overrides.
 
 <details>
 <summary>Hint</summary>
@@ -1582,41 +1618,8 @@ Override `visit_var` to record, and `visit_call` to decide: if the function is `
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
-enum Expr {
-    Num(f64),
-    Var(String),
-    Add(Box<Expr>, Box<Expr>),
-    Call { func: String, args: Vec<Expr> },
-}
-
-trait Visit<'ast> {
-    fn visit_expr(&mut self, e: &'ast Expr) { walk_expr(self, e) }
-    fn visit_num(&mut self, _n: f64) {}
-    fn visit_var(&mut self, _name: &'ast str) {}
-    fn visit_call(&mut self, func: &'ast str, args: &'ast [Expr]) { walk_call(self, func, args) }
-}
-
-fn walk_expr<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, e: &'ast Expr) {
-    match e {
-        Expr::Num(n) => v.visit_num(*n),
-        Expr::Var(name) => v.visit_var(name),
-        Expr::Add(l, r) => {
-            v.visit_expr(l);
-            v.visit_expr(r);
-        }
-        Expr::Call { func, args } => v.visit_call(func, args),
-    }
-}
-fn walk_call<'ast, V: Visit<'ast> + ?Sized>(v: &mut V, _func: &'ast str, args: &'ast [Expr]) {
-    for a in args {
-        v.visit_expr(a);
-    }
-}
-
-#[derive(Default)]
-struct FreeVars<'ast> { names: Vec<&'ast str> }
-
 impl<'ast> Visit<'ast> for FreeVars<'ast> {
     fn visit_var(&mut self, name: &'ast str) {
         if !self.names.contains(&name) {
@@ -1630,27 +1633,11 @@ impl<'ast> Visit<'ast> for FreeVars<'ast> {
         walk_call(self, func, args);
     }
 }
-
-fn main() {
-    let v = |s: &str| Expr::Var(s.into());
-    let call = |f: &str, args| Expr::Call { func: f.into(), args };
-    // f(b, debug(z, a)) + (a + b) + g(c)
-    let e = Expr::Add(
-        Box::new(Expr::Add(
-            Box::new(call("f", vec![v("b"), call("debug", vec![v("z"), v("a")])])),
-            Box::new(Expr::Add(Box::new(v("a")), Box::new(v("b")))),
-        )),
-        Box::new(call("g", vec![v("c"), Expr::Num(1.0)])),
-    );
-    let mut fv = FreeVars::default();
-    fv.visit_expr(&e);
-    assert_eq!(fv.names, vec!["b", "a", "c"]);
-    assert!(!fv.names.contains(&"z"));
-    println!("ok");
-}
 ```
 
-The names borrow from `e`, so `fv` can't outlive the tree, and no string is cloned. `z` appears only under `debug`, so it is never seen; `a` also appears there, but its first visible occurrence comes later.
+This is module `ex2` in [`src/solutions.rs`](src/solutions.rs), next to its `Visit<'ast>` trait and walk functions.
+
+For `f(b, debug(z, a)) + (a + b) + g(c, 1)` the result is `["b", "a", "c"]`. The names borrow from the tree, so the visitor can't outlive it, and no string is cloned (a test checks that the collected `&str` points into the tree's `String`). `z` appears only under `debug`, so it is never seen; `a` also appears there, but its first visible occurrence comes later.
 
 </details>
 
@@ -1668,49 +1655,8 @@ Fold both children first, then match on `(op, l, r)` by value. Patterns like `(O
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Op { Add, Sub, Mul, Div }
-impl Op {
-    fn apply(self, l: f64, r: f64) -> f64 {
-        match self { Op::Add => l + r, Op::Sub => l - r, Op::Mul => l * r, Op::Div => l / r }
-    }
-    fn symbol(self) -> &'static str {
-        match self { Op::Add => "+", Op::Sub => "-", Op::Mul => "*", Op::Div => "/" }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum Expr { Num(f64), Var(String), Bin(Box<Expr>, Op, Box<Expr>) }
-
-fn show(e: &Expr) -> String {
-    match e {
-        Expr::Num(n) => n.to_string(),
-        Expr::Var(s) => s.clone(),
-        Expr::Bin(l, op, r) => format!("({} {} {})", show(l), op.symbol(), show(r)),
-    }
-}
-fn num(n: f64) -> Expr { Expr::Num(n) }
-fn var(s: &str) -> Expr { Expr::Var(s.into()) }
-fn bin(l: Expr, op: Op, r: Expr) -> Expr { Expr::Bin(Box::new(l), op, Box::new(r)) }
-
-trait Fold {
-    fn fold_expr(&mut self, e: Expr) -> Expr { fold_expr(self, e) }
-    fn fold_var(&mut self, name: String) -> Expr { Expr::Var(name) }
-    fn fold_bin(&mut self, l: Expr, op: Op, r: Expr) -> Expr { fold_bin(self, l, op, r) }
-}
-fn fold_expr<F: Fold + ?Sized>(f: &mut F, e: Expr) -> Expr {
-    match e {
-        Expr::Num(n) => Expr::Num(n),
-        Expr::Var(name) => f.fold_var(name),
-        Expr::Bin(l, op, r) => f.fold_bin(*l, op, *r),
-    }
-}
-fn fold_bin<F: Fold + ?Sized>(f: &mut F, l: Expr, op: Op, r: Expr) -> Expr {
-    bin(f.fold_expr(l), op, f.fold_expr(r))
-}
-
-struct Simplify;
 impl Fold for Simplify {
     fn fold_bin(&mut self, l: Expr, op: Op, r: Expr) -> Expr {
         let l = self.fold_expr(l);
@@ -1724,24 +1670,9 @@ impl Fold for Simplify {
         }
     }
 }
-
-fn main() {
-    let e1 = bin(
-        bin(var("x"), Op::Mul, bin(num(3.0), Op::Sub, num(2.0))),
-        Op::Add,
-        bin(var("y"), Op::Mul, bin(num(0.0), Op::Mul, var("z"))),
-    );
-    assert_eq!(show(&Simplify.fold_expr(e1)), "x");
-
-    let e2 = bin(bin(var("x"), Op::Add, num(0.0)), Op::Mul, bin(num(2.0), Op::Add, num(2.0)));
-    assert_eq!(Simplify.fold_expr(e2), bin(var("x"), Op::Mul, num(4.0)));
-
-    // Nothing to do: the tree comes back unchanged.
-    let e3 = bin(var("a"), Op::Div, var("b"));
-    assert_eq!(Simplify.fold_expr(e3.clone()), e3);
-    println!("ok");
-}
 ```
+
+This is module `ex3` in [`src/solutions.rs`](src/solutions.rs), with the `Fold` trait from section 5.
 
 Because children are folded first, `0 * z` becomes `0` before its parent sees it, which turns `y * 0` into `0` and finally `x + 0` into `x`: one pass, no fixpoint loop. The or-patterns bind `e` in both alternatives, so they move the surviving child out without cloning.
 
@@ -1749,38 +1680,27 @@ Because children are folded first, `0 * z` becomes `0` before its parent sees it
 
 ### 4. Iterative printing and teardown for deep trees [Level 4]
 
-Write `show_iter(e: &Expr) -> String` producing exactly what the recursive `show` produces (fully parenthesised, `-` prefix for `Neg`) using an explicit stack, and a `Tree` wrapper whose `Drop` dismantles the tree iteratively. Check both on a small tree against the recursive version, then on a 200 000-deep tree: the string length, and that dropping it doesn't overflow.
+Write `show_iter(e: &Expr) -> String` producing exactly what the recursive `show` produces (fully parenthesised, `-` prefix for `Neg`) using an explicit stack, and `dismantle(root: Expr) -> usize`, which frees the tree without recursion and returns how many nodes it freed. The `Tree` wrapper in `ex4` owns a root and calls `dismantle` from its `Drop`. Check both on a small tree against the recursive version, then on a 200 000-deep tree: the string length, and that dropping it doesn't overflow. (`cargo test` runs each test on a thread with a 2 MiB stack, where a recursive version overflows on the deep tree and aborts the whole test binary.)
 
 <details>
 <summary>Hint</summary>
 
-Use work items `Text(&'static str)` and `Visit(&Expr)`. For a `Bin`, push in reverse order: `")"`, right child, the operator text, left child, `"("`. In `Drop for Tree`, use `std::mem::replace(&mut self.0, Expr::Num(0.0))` to get the root by value, then the dismantle loop from section 8.
+Use work items `Text(&'static str)` and `Visit(&Expr)`. For a `Bin`, push in reverse order: `")"`, right child, the operator text, left child, `"("`. `dismantle` is the loop from section 8 plus a counter. (`Drop for Tree` gets the root by value with `std::mem::replace(&mut self.0, Expr::Num(0))`, since `drop` only has `&mut self`.)
 
 </details>
 
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Op { Add, Mul }
-impl Op {
-    fn text(self) -> &'static str { match self { Op::Add => " + ", Op::Mul => " * " } }
+enum Work<'a> {
+    Text(&'static str),
+    Visit(&'a Expr),
 }
 
-enum Expr { Num(i64), Neg(Box<Expr>), Bin(Box<Expr>, Op, Box<Expr>) }
-
-fn show(e: &Expr) -> String {
-    match e {
-        Expr::Num(n) => n.to_string(),
-        Expr::Neg(i) => format!("-{}", show(i)),
-        Expr::Bin(l, op, r) => format!("({}{}{})", show(l), op.text(), show(r)),
-    }
-}
-
-enum Work<'a> { Text(&'static str), Visit(&'a Expr) }
-
-fn show_iter(root: &Expr) -> String {
+/// Same output as `show`, using an explicit stack instead of recursion.
+pub fn show_iter(root: &Expr) -> String {
     let mut out = String::new();
     let mut work = vec![Work::Visit(root)];
     while let Some(w) = work.pop() {
@@ -1803,49 +1723,37 @@ fn show_iter(root: &Expr) -> String {
     out
 }
 
-struct Tree(Expr);
+/// Frees the tree without recursion and returns how many nodes it freed.
+pub fn dismantle(root: Expr) -> usize {
+    let mut freed = 0;
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        match e {
+            Expr::Num(_) => {}
+            Expr::Neg(inner) => stack.push(*inner),
+            Expr::Bin(l, _, r) => {
+                stack.push(*l);
+                stack.push(*r);
+            }
+        }
+        freed += 1; // `e` is dropped here with no boxed children left
+    }
+    freed
+}
+
+/// Owns a root and drops it with `dismantle` (given).
+pub struct Tree(pub Expr);
 
 impl Drop for Tree {
     fn drop(&mut self) {
-        let mut stack = vec![std::mem::replace(&mut self.0, Expr::Num(0))];
-        while let Some(e) = stack.pop() {
-            match e {
-                Expr::Num(_) => {}
-                Expr::Neg(inner) => stack.push(*inner),
-                Expr::Bin(l, _, r) => {
-                    stack.push(*l);
-                    stack.push(*r);
-                }
-            }
-        }
+        dismantle(std::mem::replace(&mut self.0, Expr::Num(0)));
     }
-}
-
-fn main() {
-    let small = Expr::Bin(
-        Box::new(Expr::Neg(Box::new(Expr::Num(3)))),
-        Op::Mul,
-        Box::new(Expr::Bin(Box::new(Expr::Num(1)), Op::Add, Box::new(Expr::Neg(Box::new(Expr::Num(-2)))))),
-    );
-    assert_eq!(show_iter(&small), show(&small));
-    assert_eq!(show_iter(&small), "(-3 * (1 + --2))");
-
-    let mut e = Expr::Num(7);
-    for _ in 0..100_000 {
-        e = Expr::Bin(Box::new(Expr::Neg(Box::new(e))), Op::Add, Box::new(Expr::Num(1)));
-    }
-    let deep = Tree(e); // depth 200 001
-    let s = show_iter(&deep.0);
-    // each level adds "(" "-" " + 1)" = 7 chars around the inner text "7"
-    assert_eq!(s.len(), 1 + 7 * 100_000);
-    assert!(s.starts_with("(-(-(-") && s.ends_with(" + 1) + 1)"));
-    assert!(s.contains("(-7 + 1)"));
-    drop(deep); // iterative, no overflow
-    println!("ok");
 }
 ```
 
-The explicit stack holds at most a few items per level on the heap, so depth is bounded by memory, not by the 8 MiB thread stack. `Tree` owns the root and can implement `Drop` while `Expr` stays a plain enum that can still be destructured by value everywhere else. Calling the recursive `show` on `deep`, or dropping the raw `Expr`, would overflow.
+This is module `ex4` in [`src/solutions.rs`](src/solutions.rs).
+
+The explicit stack holds at most a few items per level on the heap, so depth is bounded by memory, not by the thread's stack size. `Tree` owns the root and can implement `Drop` while `Expr` stays a plain enum that can still be destructured by value everywhere else. Calling the recursive `show` on the deep tree, or dropping the raw `Expr`, would overflow.
 
 </details>
 

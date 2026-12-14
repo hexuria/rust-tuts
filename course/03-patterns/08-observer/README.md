@@ -4,6 +4,15 @@
 
 Observer is the pattern where Rust pushes back hardest. The textbook version is a graph of objects that all point at each other and all mutate each other, which is exactly what the borrow checker exists to prevent. This page works through the shapes that do fit: owned callback lists, shared observers behind `Rc<RefCell>`, `Weak` so observers can die, subscription tokens that unsubscribe on drop, channels that decouple the two sides completely, and returning events instead of calling anyone at all. Along the way you will meet every runtime panic and leak that the "just add `Rc<RefCell>`" approach hides. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This directory is a Cargo package, `patterns-08-observer`, in the course workspace.
+
+- Every runnable code block below is an example in [`examples/`](examples/). Run one with `cargo run -p patterns-08-observer --example <name>`; the name is given under each block. Where the output is deterministic, the expected stdout is recorded at the bottom of the example file and checked.
+- Every block that is meant to fail to compile (or to warn) is in [`snippets/`](snippets/), with the error code it must produce in its first lines.
+- The exercises (section 9) are real code: stubs in [`src/exercises.rs`](src/exercises.rs), tests in [`tests/exercises.rs`](tests/exercises.rs), reference solutions in [`src/solutions.rs`](src/solutions.rs). Run `cargo test -p patterns-08-observer` while you work, and `cargo test -p patterns-08-observer --features solutions` to run the same tests against the reference solutions.
+- `cargo xtask check course/03-patterns/08-observer` checks everything at once: it runs every example against its recorded output, checks every snippet's error code, and runs the tests against the solutions.
+
 **Sections:** [1 · GoF shape and the borrow wall](#s1) · [2 · Callback lists](#s2) · [3 · Rc<RefCell> observers](#s3) · [4 · Weak and leaks](#s4) · [5 · Subscription handles](#s5) · [6 · Channels](#s6) · [7 · Push, pull and deferred notify](#s7) · [8 · Real-world shapes](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -52,6 +61,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s01_subject_owns_observers`
+
 ```text
 audit: saved
 metrics: saved
@@ -98,6 +109,8 @@ fn main() {
     s.emit("b");
 }
 ```
+
+▶ Must fail with E0502: [snippets/s01_subject_holds_mut_observer.rs](snippets/s01_subject_holds_mut_observer.rs)
 
 ```text
 error[E0502]: cannot borrow `c.n` as immutable because it is also borrowed as mutable
@@ -153,6 +166,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s01_quiz_read_after_last_emit`
+
 - **A.** E0502, the subject still borrows `c` at the end of `main`
 - **B.** Compiles and prints `2`
 - **C.** Compiles and prints `0`
@@ -206,6 +221,8 @@ fn main() {
     println!("{}", c.n.get());
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s01_quiz_shared_refs_and_cell`
 
 - **A.** E0502, `c` is borrowed by the subject
 - **B.** Prints `1 2`
@@ -268,6 +285,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s02_callback_list`
+
 ```text
 login #1: ana
 audit: Login { user: "ana" }
@@ -311,6 +330,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0597: [snippets/s02_boxed_callback_borrows_local.rs](snippets/s02_boxed_callback_borrows_local.rs)
+
 ```text
 error[E0597]: `total` does not live long enough
   --> src/main.rs:19:23
@@ -331,7 +352,7 @@ error[E0597]: `total` does not live long enough
    = note: due to object lifetime defaults, `Box<dyn FnMut(u32)>` actually means `Box<(dyn FnMut(u32) + 'static)>`
 ```
 
-The last note is the whole story. A trait object always has a lifetime bound, and in `Box<dyn Trait>` written without one, the default is `'static`. So a stored callback may not borrow anything from the stack. If the parameter is written as `impl FnMut(u32) + 'static` instead, you get E0373 ("closure may outlive the current function") with a suggestion to add `move`. Either way you have three ways out:
+The last note is the whole story. A trait object always has a lifetime bound, and in `Box<dyn Trait>` written without one, the default is `'static`. So a stored callback may not borrow anything from the stack. If the parameter is written as `impl FnMut(u32) + 'static` instead, you get E0373 ("closure may outlive the current function") with a suggestion to add `move` ([snippets/s02_impl_static_param_needs_move.rs](snippets/s02_impl_static_param_needs_move.rs)). Either way you have three ways out:
 
 1. **Move the state in** (`move` closure), as in the first example. Nobody else can see it afterwards.
 2. **Share the state**: move an `Rc<Cell<u32>>` clone into the closure and keep another clone outside. This is what most real callback code does.
@@ -370,6 +391,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s02_scoped_emitter`
+
 The `'a` version is a scoped observer: perfect for "run this algorithm and report progress to these closures", useless for anything that outlives a stack frame. Note how the lifetime parameter now infects every type that holds an `Emitter`.
 
 **Quiz:** The scoped `Emitter<'a>` from above, but without the inner block. What happens?
@@ -401,6 +424,8 @@ fn main() {
     println!("{total}");
 }
 ```
+
+▶ Must fail with E0502: [snippets/s02_quiz_scoped_emitter_drop_glue.rs](snippets/s02_quiz_scoped_emitter_drop_glue.rs)
 
 - **A.** Prints `5`: NLL ends the borrow after the last `emit`
 - **B.** E0502: the borrow may still be used when `e` is dropped
@@ -446,6 +471,8 @@ fn main() {
     println!("{}", count.get());
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s02_quiz_rc_cell_shared_counter`
 
 - **A.** Compiles and prints `2`
 - **B.** E0373: the closure captures `c`, which is not `'static`
@@ -517,6 +544,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s03_rc_refcell_observers`
+
 ```text
 2 ticks, max 12.5
 strong count: 2
@@ -556,6 +585,8 @@ fn main() {
     println!("{}", Rc::strong_count(&stats));
 }
 ```
+
+▶ Must fail with E0308: [snippets/s03_quiz_rc_clone_no_coercion.rs](snippets/s03_quiz_rc_clone_no_coercion.rs)
 
 - **A.** Prints `2`; it is the same call written differently
 - **B.** E0308 mismatched types
@@ -617,6 +648,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s03_reentrant_pull_panics` (panics on purpose)
+
 ```text
 thread 'main' panicked at src/main.rs:30:32:
 RefCell already mutably borrowed
@@ -672,6 +705,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s03_snapshot_then_notify`
+
 ```text
 10 vs 10
 11 vs 11
@@ -718,6 +753,8 @@ fn main() {
     ticker.borrow_mut().tick(9.6);
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s03_quiz_reentrant_emit_panics` (panics on purpose)
 
 - **A.** Prints `got 9.6` then `got 10`
 - **B.** Prints `got 9.6`, then panics with `RefCell already borrowed`
@@ -776,6 +813,8 @@ fn main() {
     println!("end of main");
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s04_rc_cycle_leaks`
 
 ```text
 subject strong = 2
@@ -846,6 +885,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s04_weak_observers`
+
 ```text
 a got first
 b got first
@@ -880,6 +921,8 @@ fn main() {
     println!("{} {}", w.upgrade().is_some(), w2.strong_count());
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s04_quiz_strong_weak_counts`
 
 - **A.** `2 2 true false 0`
 - **B.** `2 2 false false 0`
@@ -933,6 +976,8 @@ fn main() {
     println!("live: {}", subject.observers.len());
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s04_quiz_temporary_observer`
 
 - **A.** `tmp got hello`, `live: 1`, `tmp closed`
 - **B.** `tmp closed`, `live: 0`
@@ -1020,6 +1065,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s05_subscription_tokens`
+
 ```text
 subscribers: 1
 hits = 5, subscribers: 0
@@ -1028,7 +1075,7 @@ hits = 5, subscribers: 0
 Design notes:
 
 - **Ids, not indices.** Removing entry 0 shifts every index, so a token storing an index would unsubscribe the wrong handler. A monotonically increasing `u64` never repeats in practice. A `Vec` with linear removal is fine for tens of subscribers; use a `BTreeMap<u64, Handler>` (ordered, so notification order stays deterministic) or a slab for thousands. Avoid `HashMap` if callers can observe the order.
-- **`#[must_use]`** catches the most common bug, a subscription that is created and immediately dropped. A bare `bus.subscribe(...);` statement produces `` warning: unused `Subscription` that must be used `` with your custom note. Beware the help line that comes with it: rustc suggests `let _ = ...` to ignore the value, and for a guard that is exactly the wrong fix (see the quiz).
+- **`#[must_use]`** catches the most common bug, a subscription that is created and immediately dropped. A bare `bus.subscribe(...);` statement produces `` warning: unused `Subscription` that must be used `` with your custom note ([snippets/s05_must_use_subscription.rs](snippets/s05_must_use_subscription.rs)). Beware the help line that comes with it: rustc suggests `let _ = ...` to ignore the value, and for a guard that is exactly the wrong fix (see the quiz).
 - **Escape hatch.** Offer an explicit way to subscribe forever (a `detach(self)` that uses `std::mem::forget`, or a separate `subscribe_forever`) rather than making users call `mem::forget` themselves.
 - **Re-entrancy again.** A one-shot handler that drops its own token inside `publish` would call `borrow_mut()` on the registry while `publish` holds it, and panic with `RefCell already borrowed`. Robust implementations use `try_borrow_mut()` in `Drop` and, if it fails, push the id onto a separate "pending removals" list that `publish` drains after its loop.
 
@@ -1051,6 +1098,8 @@ fn main() {
     println!("publishing");
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s05_quiz_let_underscore_drops`
 
 - **A.** `publishing`, `unsubscribe b`, `unsubscribe a`
 - **B.** `unsubscribe a`, `publishing`, `unsubscribe b`
@@ -1110,6 +1159,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s05_quiz_token_outlives_bus`
+
 - **A.** E0597: the subscription borrows `bus`
 - **B.** Panics in `Drop` because the registry was freed
 - **C.** Prints `bus dropped` then `bus already gone`
@@ -1155,6 +1206,8 @@ fn main() {
     worker.join().unwrap();
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s06_channel_observer`
 
 ```text
 Progress(25)
@@ -1205,6 +1258,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s06_broadcast_hub`
+
 ```text
 delivered to 2
 delivered to 1
@@ -1252,6 +1307,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s06_hub_across_threads`
+
 Trade-offs of channels as observers:
 
 - **Owned messages.** Every subscriber gets its own value, so events must be `Clone` (or wrapped in `Arc` to make the clone cheap) and `Send` to cross threads.
@@ -1276,6 +1333,8 @@ fn main() {
     }
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s06_quiz_send_to_closed_channel`
 
 - **A.** Panics: sending on a closed channel
 - **B.** `Err(SendError { .. })` then `sending on a closed channel / got back 7`
@@ -1305,6 +1364,8 @@ pub fn run() -> u32 {
     rx.iter().sum()
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s06_quiz_original_sender_alive` (its `main` calls `run` on a helper thread and shows that it is still waiting after 500 ms)
 
 - **A.** Returns `3`
 - **B.** Never returns
@@ -1363,6 +1424,8 @@ impl Inventory {
 }
 ```
 
+▶ Must fail with E0499: [snippets/s07_notify_inside_mutation.rs](snippets/s07_notify_inside_mutation.rs)
+
 ```text
 error[E0499]: cannot borrow `*self` as mutable more than once at a time
   --> src/lib.rs:20:13
@@ -1418,6 +1481,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s07_collect_then_notify`
+
 ```text
 bolt now 13
 nut now 10
@@ -1455,6 +1520,8 @@ fn main() {
     inv.restock(10);
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s07_quiz_disjoint_field_borrows`
 
 - **A.** E0499 again: `self` is borrowed twice
 - **B.** Compiles and prints `bolt now 13`, `nut now 10`
@@ -1521,6 +1588,8 @@ fn main() {
     }
 }
 ```
+
+▶ Run: `cargo run -p patterns-08-observer --example s07_dispatcher_queue`
 
 Handlers stay pure functions of the event (easy to unit test), there is no shared state, no `RefCell`, and every handler sees every event in a well-defined breadth-first order. If a cycle of handlers could ping-pong forever, cap the number of processed events.
 
@@ -1591,6 +1660,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s08_signal`
+
 ```text
 doubled is now 10
 doubled is now 12
@@ -1647,6 +1718,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s08_typed_bus`
+
 ```text
 welcome, ana
 1
@@ -1685,6 +1758,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-08-observer --example s08_quiz_str_vs_string_type_id`
+
 - **A.** `log: disk full` then `1`
 - **B.** `0`
 - **C.** Panics in `downcast_ref(...).unwrap()`
@@ -1714,56 +1789,52 @@ Right. `emit("disk full")` infers `E = &'static str`, whose `TypeId` differs fro
 
 ## Exercises
 
+The exercises are real code. Each one is a module in [`src/exercises.rs`](src/exercises.rs) with `todo!()` bodies; [`tests/exercises.rs`](tests/exercises.rs) holds the tests.
+
+- Work in `src/exercises.rs` and check with `cargo test -p patterns-08-observer` (all exercise tests fail until you fill in the stubs).
+- Reference solutions are in [`src/solutions.rs`](src/solutions.rs): `cargo test -p patterns-08-observer --features solutions` runs the same tests against them.
+
 ### 1. A counting callback list [Level 1]
 
-Write `struct Emitter` holding `Vec<Box<dyn Fn(u32)>>` with `on(&mut self, f)` and `emit(&self, x: u32)` (note: `&self`). Register two handlers: one that sums every value into a shared total, one that counts how many events it saw. Emit 1, 2, 3 and assert the total is 6 and the count is 3.
+Write `struct Emitter` holding `Vec<Box<dyn Fn(u32)>>` with `on(&mut self, f)` and `emit(&self, x: u32)` (note: `&self`). Register two handlers: one that sums every value into a shared total, one that counts how many events it saw. Emit 1, 2, 3 and assert the total is 6 and the count is 3. In the crate, `Emitter::new()` is provided and the tests do the registering and asserting.
+
+Work in module `ex1_emitter` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
 
-Because `emit` takes `&self`, the handlers are `Fn`, so they cannot mutate captured integers directly. Share an `Rc<Cell<u32>>` between the closure (via `move`) and the test code.
+Because `emit` takes `&self`, the handlers are `Fn`, so they cannot mutate captured integers directly. Share an `Rc<Cell<u32>>` between the closure (via `move`) and the code that reads the totals.
 
 </details>
 
 <details>
 <summary>Show solution</summary>
 
-```rust
-use std::cell::Cell;
-use std::rc::Rc;
+This is module `ex1_emitter` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
 
-struct Emitter {
+<!-- not checked: copy of `ex1_emitter` in src/solutions.rs, which `cargo test -p patterns-08-observer --features solutions` checks -->
+```rust
+#[derive(Default)]
+pub struct Emitter {
     handlers: Vec<Box<dyn Fn(u32)>>,
 }
 
 impl Emitter {
-    fn on(&mut self, f: impl Fn(u32) + 'static) {
+    pub fn new() -> Self {
+        Emitter::default()
+    }
+
+    /// Register a handler. Handlers run in registration order.
+    pub fn on(&mut self, f: impl Fn(u32) + 'static) {
         self.handlers.push(Box::new(f));
     }
-    fn emit(&self, x: u32) {
+
+    /// Call every handler with `x`. Takes `&self`, so handlers are `Fn`.
+    pub fn emit(&self, x: u32) {
         for h in &self.handlers {
             h(x);
         }
     }
-}
-
-fn main() {
-    let total = Rc::new(Cell::new(0));
-    let count = Rc::new(Cell::new(0));
-    let mut e = Emitter { handlers: Vec::new() };
-
-    let t = Rc::clone(&total);
-    e.on(move |x| t.set(t.get() + x));
-    let c = Rc::clone(&count);
-    e.on(move |_| c.set(c.get() + 1));
-
-    for x in [1, 2, 3] {
-        e.emit(x);
-    }
-    assert_eq!(total.get(), 6);
-    assert_eq!(count.get(), 3);
-    assert_eq!(Rc::strong_count(&total), 2); // one handle here, one in the closure
-    println!("ok");
 }
 ```
 
@@ -1773,7 +1844,9 @@ fn main() {
 
 ### 2. Weak observers with pruning [Level 2]
 
-Implement `Subject` holding `Vec<Weak<RefCell<dyn Observer>>>`, where `trait Observer { fn notify(&mut self, v: i32); }`. Give it `attach`, `emit(&mut self, v) -> usize` returning how many observers were notified, and `len()`. Write an observer `Sum` that adds values up. Attach two sums, emit, drop one, emit again, and assert on the return values, both sums, and that the dead observer was pruned.
+Implement `Subject` holding `Vec<Weak<RefCell<dyn Observer>>>`, where `trait Observer { fn notify(&mut self, v: i32); }`. Give it `attach`, `emit(&mut self, v) -> usize` returning how many observers were notified, and `len()`. Write an observer `Sum` that adds values up. Attach two sums, emit, drop one, emit again, and assert on the return values, both sums, and that the dead observer was pruned. The tests do the attaching, dropping and asserting.
+
+Work in module `ex2_weak` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1785,16 +1858,20 @@ Make `attach` generic over `O: Observer + 'static` and take `&Rc<RefCell<O>>`; `
 <details>
 <summary>Show solution</summary>
 
+This is module `ex2_weak` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex2_weak` in src/solutions.rs, which `cargo test -p patterns-08-observer --features solutions` checks -->
 ```rust
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-trait Observer {
+pub trait Observer {
     fn notify(&mut self, v: i32);
 }
 
+/// Adds up every value it is notified with.
 #[derive(Default)]
-struct Sum(i32);
+pub struct Sum(pub i32);
 
 impl Observer for Sum {
     fn notify(&mut self, v: i32) {
@@ -1803,16 +1880,19 @@ impl Observer for Sum {
 }
 
 #[derive(Default)]
-struct Subject {
+pub struct Subject {
     observers: Vec<Weak<RefCell<dyn Observer>>>,
 }
 
 impl Subject {
-    fn attach<O: Observer + 'static>(&mut self, o: &Rc<RefCell<O>>) {
+    /// Keep a `Weak` to `o`; the subject never keeps an observer alive.
+    pub fn attach<O: Observer + 'static>(&mut self, o: &Rc<RefCell<O>>) {
         let w: Weak<RefCell<O>> = Rc::downgrade(o);
         self.observers.push(w);
     }
-    fn emit(&mut self, v: i32) -> usize {
+
+    /// Notify every live observer, prune dead ones, return how many were notified.
+    pub fn emit(&mut self, v: i32) -> usize {
         let mut notified = 0;
         self.observers.retain(|w| match w.upgrade() {
             Some(o) => {
@@ -1824,27 +1904,15 @@ impl Subject {
         });
         notified
     }
-    fn len(&self) -> usize {
+
+    /// Number of entries, including dead ones not yet pruned.
+    pub fn len(&self) -> usize {
         self.observers.len()
     }
-}
 
-fn main() {
-    let mut s = Subject::default();
-    let a = Rc::new(RefCell::new(Sum::default()));
-    let b = Rc::new(RefCell::new(Sum::default()));
-    s.attach(&a);
-    s.attach(&b);
-
-    assert_eq!(s.emit(10), 2);
-    assert_eq!(b.borrow().0, 10);
-    drop(b);
-    assert_eq!(s.len(), 2); // not pruned until the next emit
-    assert_eq!(s.emit(5), 1);
-    assert_eq!(s.len(), 1);
-    assert_eq!(a.borrow().0, 15);
-    assert_eq!(Rc::weak_count(&a), 1);
-    println!("ok");
+    pub fn is_empty(&self) -> bool {
+        self.observers.is_empty()
+    }
 }
 ```
 
@@ -1854,7 +1922,9 @@ The subject never extends an observer's life. Pruning is lazy, which the `len() 
 
 ### 3. Subscription tokens [Level 3]
 
-Build a `Bus` for `&str` events where `subscribe` returns a `#[must_use]` `Subscription` that unsubscribes on drop, using an id and a `Weak` back-pointer. Store handlers in a `BTreeMap<u64, Box<dyn FnMut(&str)>>` so notification order is deterministic. Test that: both subscribers receive events in subscription order; dropping the first token removes only that handler; a token that outlives the bus drops without panicking.
+Build a `Bus` for `&str` events where `subscribe` returns a `#[must_use]` `Subscription` that unsubscribes on drop, using an id and a `Weak` back-pointer. Store handlers in a `BTreeMap<u64, Box<dyn FnMut(&str)>>` so notification order is deterministic. Test that: both subscribers receive events in subscription order; dropping the first token removes only that handler; a token that outlives the bus drops without panicking. The tests check those three properties.
+
+Work in module `ex3_tokens` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1866,6 +1936,9 @@ Record received events into an `Rc<RefCell<Vec<String>>>` log shared by both han
 <details>
 <summary>Show solution</summary>
 
+This is module `ex3_tokens` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex3_tokens` in src/solutions.rs, which `cargo test -p patterns-08-observer --features solutions` checks -->
 ```rust
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -1873,34 +1946,55 @@ use std::rc::{Rc, Weak};
 
 type Handlers = BTreeMap<u64, Box<dyn FnMut(&str)>>;
 
-struct Bus {
+pub struct Bus {
     handlers: Rc<RefCell<Handlers>>,
     next_id: u64,
 }
 
+/// Unsubscribes its handler when dropped.
 #[must_use = "dropping a Subscription unsubscribes immediately"]
-struct Subscription {
+pub struct Subscription {
     id: u64,
     handlers: Weak<RefCell<Handlers>>,
 }
 
 impl Bus {
-    fn new() -> Self {
-        Bus { handlers: Rc::new(RefCell::new(BTreeMap::new())), next_id: 0 }
+    pub fn new() -> Self {
+        Bus {
+            handlers: Rc::new(RefCell::new(BTreeMap::new())),
+            next_id: 0,
+        }
     }
-    fn subscribe(&mut self, f: impl FnMut(&str) + 'static) -> Subscription {
+
+    pub fn subscribe(&mut self, f: impl FnMut(&str) + 'static) -> Subscription {
         let id = self.next_id;
         self.next_id += 1;
         self.handlers.borrow_mut().insert(id, Box::new(f));
-        Subscription { id, handlers: Rc::downgrade(&self.handlers) }
+        Subscription {
+            id,
+            handlers: Rc::downgrade(&self.handlers),
+        }
     }
-    fn publish(&self, e: &str) {
+
+    /// Call every handler, in subscription order.
+    pub fn publish(&self, e: &str) {
         for h in self.handlers.borrow_mut().values_mut() {
             h(e);
         }
     }
-    fn len(&self) -> usize {
+
+    pub fn len(&self) -> usize {
         self.handlers.borrow().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.handlers.borrow().is_empty()
+    }
+}
+
+impl Default for Bus {
+    fn default() -> Self {
+        Bus::new()
     }
 }
 
@@ -1911,28 +2005,6 @@ impl Drop for Subscription {
         }
     }
 }
-
-fn main() {
-    let log = Rc::new(RefCell::new(Vec::<String>::new()));
-    let mut bus = Bus::new();
-
-    let l = Rc::clone(&log);
-    let first = bus.subscribe(move |e| l.borrow_mut().push(format!("first:{e}")));
-    let l = Rc::clone(&log);
-    let second = bus.subscribe(move |e| l.borrow_mut().push(format!("second:{e}")));
-
-    bus.publish("a");
-    drop(first);
-    bus.publish("b");
-
-    assert_eq!(*log.borrow(), ["first:a", "second:a", "second:b"]);
-    assert_eq!(bus.len(), 1);
-
-    drop(bus); // the token outlives the bus
-    drop(second); // upgrade fails, nothing happens
-    assert_eq!(Rc::strong_count(&log), 1); // both closures were freed
-    println!("ok");
-}
 ```
 
 The final assertion checks the memory story: once the bus is gone, its handlers (and the `Rc` clones they captured) are freed even though a token was still alive, because the token's back-pointer is weak.
@@ -1941,7 +2013,9 @@ The final assertion checks the memory story: once the bus is gone, its handlers 
 
 ### 4. A re-entrancy-safe bus [Level 4]
 
-Build `Bus<E>` whose `emit(&self, e: E)` may be called from inside a handler without panicking, and whose delivery is breadth-first: an event emitted during dispatch is delivered after the current event has reached every handler. Handlers have type `Rc<dyn Fn(&Bus<E>, &E)>`, so they receive the bus as a parameter and need no back-pointer. Handlers may also subscribe new handlers during dispatch; those start receiving from the next event. Test with a handler that turns `Ping(n)` into `Ping(n - 1)` until 0, and a logging handler.
+Build `Bus<E>` whose `emit(&self, e: E)` may be called from inside a handler without panicking, and whose delivery is breadth-first: an event emitted during dispatch is delivered after the current event has reached every handler. Handlers have type `Rc<dyn Fn(&Bus<E>, &E)>`, so they receive the bus as a parameter and need no back-pointer. Handlers may also subscribe new handlers during dispatch; those start receiving from the next event. Test with a handler that turns `Ping(n)` into `Ping(n - 1)` until 0, and a logging handler. In the crate, the struct's fields and `new()` are provided, plus `is_dispatching()` for the tests.
+
+Work in module `ex4_reentrant` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1953,31 +2027,40 @@ Use `RefCell<VecDeque<E>>` for the queue and a `Cell<bool>` "dispatching" flag. 
 <details>
 <summary>Show solution</summary>
 
+This is module `ex4_reentrant` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex4_reentrant` in src/solutions.rs, which `cargo test -p patterns-08-observer --features solutions` checks -->
 ```rust
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-type Handler<E> = Rc<dyn Fn(&Bus<E>, &E)>;
+pub type Handler<E> = Rc<dyn Fn(&Bus<E>, &E)>;
 
-struct Bus<E> {
+pub struct Bus<E> {
     handlers: RefCell<Vec<Handler<E>>>,
     queue: RefCell<VecDeque<E>>,
     dispatching: Cell<bool>,
 }
 
 impl<E> Bus<E> {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Bus {
             handlers: RefCell::new(Vec::new()),
             queue: RefCell::new(VecDeque::new()),
             dispatching: Cell::new(false),
         }
     }
-    fn subscribe(&self, f: impl Fn(&Bus<E>, &E) + 'static) {
+
+    /// Add a handler. Safe to call during dispatch; the new handler starts
+    /// receiving from the next event.
+    pub fn subscribe(&self, f: impl Fn(&Bus<E>, &E) + 'static) {
         self.handlers.borrow_mut().push(Rc::new(f));
     }
-    fn emit(&self, e: E) {
+
+    /// Queue `e`. If no dispatch is running, deliver queued events breadth-first
+    /// until the queue is empty. Safe to call from inside a handler.
+    pub fn emit(&self, e: E) {
         self.queue.borrow_mut().push_back(e);
         if self.dispatching.replace(true) {
             return; // an outer emit is already draining the queue
@@ -1992,48 +2075,17 @@ impl<E> Bus<E> {
         }
         self.dispatching.set(false);
     }
+
+    /// True while an `emit` is draining the queue.
+    pub fn is_dispatching(&self) -> bool {
+        self.dispatching.get()
+    }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-enum Ev {
-    Ping(u32),
-    Hello,
-}
-
-fn main() {
-    let bus = Bus::new();
-    let log = Rc::new(RefCell::new(Vec::new()));
-
-    bus.subscribe(|bus: &Bus<Ev>, e: &Ev| {
-        if let Ev::Ping(n) = e {
-            if *n > 0 {
-                bus.emit(Ev::Ping(n - 1)); // re-entrant emit: queued
-            }
-        }
-    });
-    let l = Rc::clone(&log);
-    bus.subscribe(move |_: &Bus<Ev>, e: &Ev| l.borrow_mut().push(e.clone()));
-
-    // A handler that subscribes another handler on the first Hello.
-    let late = Rc::new(RefCell::new(0));
-    let late2 = Rc::clone(&late);
-    bus.subscribe(move |bus: &Bus<Ev>, e: &Ev| {
-        if *e == Ev::Hello && *late2.borrow() == 0 {
-            *late2.borrow_mut() = 1;
-            let l3 = Rc::clone(&late2);
-            bus.subscribe(move |_: &Bus<Ev>, _: &Ev| *l3.borrow_mut() += 10);
-        }
-    });
-
-    bus.emit(Ev::Ping(2));
-    assert_eq!(*log.borrow(), [Ev::Ping(2), Ev::Ping(1), Ev::Ping(0)]);
-
-    bus.emit(Ev::Hello); // late handler added, but not called for this event
-    assert_eq!(*late.borrow(), 1);
-    bus.emit(Ev::Hello); // now it runs once
-    assert_eq!(*late.borrow(), 11);
-    assert!(!bus.dispatching.get());
-    println!("ok");
+impl<E> Default for Bus<E> {
+    fn default() -> Self {
+        Bus::new()
+    }
 }
 ```
 

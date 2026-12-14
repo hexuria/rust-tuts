@@ -4,6 +4,16 @@
 
 How the borrow checker turns lifetimes into constraints, and what variance, higher-ranked bounds and the 2024 capture rules mean for the signatures you write. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+### How to use this lesson
+
+This lesson is a Cargo crate (package `advanced-01-lifetimes`). Every code block is real code:
+
+- runnable blocks are in [`examples/`](examples/), named by section (`s01a_...`, `s01b_...` in reading order). Each block is followed by its command, for example `cargo run -p advanced-01-lifetimes --example s01a_nll_borrow_ends_at_last_use`;
+- blocks that must not compile (error demos, many quizzes) are in [`snippets/`](snippets/), each with the error code rustc must report. Compile one yourself with `rustc --edition 2024 snippets/<name>.rs`;
+- the exercises of section 9 are in [`src/exercises.rs`](src/exercises.rs): fill in the `todo!()`s and run `cargo test -p advanced-01-lifetimes`. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p advanced-01-lifetimes --features solutions`).
+
+`cargo xtask check course/02-advanced/01-lifetimes` runs every example, checks every snippet's error, and runs the tests against the solutions.
+
 **Sections:** [1 · Constraints](#s1) · [2 · Structs and impls](#s2) · [3 · Outlives bounds](#s3) · [4 · 'static](#s4) · [5 · Variance](#s5) · [6 · HRTB](#s6) · [7 · dyn and impl Trait](#s7) · [8 · Borrow checker limits](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -31,6 +41,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s01a_nll_borrow_ends_at_last_use`
+
 Liveness counts implicit uses too. A value whose type implements `Drop` uses its fields when it is dropped at the end of scope, so a borrow stored in it stays live until then:
 
 ```rust
@@ -48,6 +60,8 @@ fn main() {
     println!("{x}"); // error: _g's drop at the end of main still uses the &mut
 }
 ```
+
+▶ Must fail with E0502: [snippets/s01b_drop_keeps_borrow_live.rs](snippets/s01b_drop_keeps_borrow_live.rs)
 
 ```text
 error[E0502]: cannot borrow `x` as immutable because it is also borrowed as mutable
@@ -72,6 +86,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s01c_signature_is_the_contract`
+
 **Quiz:** This `longest` only ever returns `x`. What happens?
 
 ```rust
@@ -88,6 +104,8 @@ fn main() {
     println!("{s}");
 }
 ```
+
+▶ Must fail with E0597: [snippets/s01d_quiz_longest_one_lifetime.rs](snippets/s01d_quiz_longest_one_lifetime.rs)
 
 - **A.** It compiles and prints `hello`, because the body never returns `_y`.
 - **B.** Error E0597: `` `t` does not live long enough ``.
@@ -112,6 +130,8 @@ fn main() {
     println!("{}", first("a", "b"));
 }
 ```
+
+▶ Must fail to compile: [snippets/s01e_quiz_body_checked_against_signature.rs](snippets/s01e_quiz_body_checked_against_signature.rs)
 
 - **A.** No: `lifetime may not live long enough`, with a help line suggesting `'b: 'a`.
 - **B.** Yes, because both arguments are string literals and therefore `'static`.
@@ -175,6 +195,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s02a_parser_words_outlive_parser`
+
 The return type `Option<&'a str>` is the important choice. If you write `Option<&str>` instead, elision rule three ties the output to `&mut self`, and every returned word keeps the parser mutably borrowed.
 
 **Quiz:** Same parser, but `next_word` returns the elided `Option<&str>`. What happens?
@@ -203,6 +225,8 @@ fn main() {
     println!("{a} {b}");
 }
 ```
+
+▶ Must fail with E0499: [snippets/s02b_quiz_elided_return_borrows_self.rs](snippets/s02b_quiz_elided_return_borrows_self.rs)
 
 - **A.** It compiles: the words point into `text`, so the compiler knows they don't borrow `p`.
 - **B.** Error E0502: cannot borrow `p` as immutable.
@@ -241,6 +265,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s02c_quiz_return_from_local_parser`
+
 - **A.** Yes, it prints `hello`.
 - **B.** No, E0515: cannot return value referencing local variable `p`.
 
@@ -250,6 +276,8 @@ fn main() {
 **A.** Yes, it prints `hello`.
 
 Right. `first_word` returns `&'a str`, and `'a` is the lifetime of `text`, so the result outlives the local parser. With the elided `fn first_word(&self) -> &str` you would get exactly E0515, because the result would borrow `p`.
+
+▶ Must fail with E0515: [snippets/s02c_quiz_elided_variant_e0515.rs](snippets/s02c_quiz_elided_variant_e0515.rs)
 
 </details>
 
@@ -278,6 +306,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s02d_anonymous_lifetime`
+
 Two lints are involved when you leave the lifetime out of a path entirely. `elided_lifetimes_in_paths` is allow-by-default (it is part of the `rust_2018_idioms` group), so `fn show(p: &Parser)` compiles silently unless you opt in, in which case it warns `hidden lifetime parameters in types are deprecated`. Separately, `mismatched_lifetime_syntaxes` is warn-by-default and fires when an input and output share a lifetime but spell it differently:
 
 ```rust
@@ -295,6 +325,8 @@ fn main() {
 }
 ```
 
+▶ Compiles with a warning: [snippets/s02e_hidden_lifetime_warning.rs](snippets/s02e_hidden_lifetime_warning.rs)
+
 ```text
 warning: hiding a lifetime that's elided elsewhere is confusing
 ```
@@ -302,7 +334,7 @@ warning: hiding a lifetime that's elided elsewhere is confusing
 ### Pitfalls
 
 - Returning elided `&str` from a `&mut self` method on a view type: callers cannot call another `&mut self` method while holding the result. Return `&'a str` when the data comes from the input.
-- Writing `fn bump(&'a mut self)` inside `impl<'a> Parser<'a>`: the mutable borrow must last for all of `'a`, so a second call fails with E0499. Let `self` keep its own elided lifetime.
+- Writing `fn bump(&'a mut self)` inside `impl<'a> Parser<'a>`: the mutable borrow must last for all of `'a`, so a second call fails with E0499 ([snippets/s02e_bump_borrows_for_all_of_a.rs](snippets/s02e_bump_borrows_for_all_of_a.rs)). Let `self` keep its own elided lifetime.
 - Hiding the lifetime as `-> Parser`: it compiles with a warning. Write `Parser<'_>` so readers see the borrow.
 - View structs cannot be stored long term or sent to `'static` threads. If you need that, own the data instead.
 
@@ -325,6 +357,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s03a_outlives_bound`
+
 ### Implied bounds
 
 A function may assume that every type in its signature is well formed. `&'a T` is only well formed if `T: 'a`, so mentioning `&'a T` gives you `T: 'a` for free. This applies to argument types and to the return type.
@@ -341,6 +375,8 @@ fn main() {
     println!("{}", peel(&s));
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s03b_quiz_implied_bound`
 
 - **A.** Yes: the argument type implies `'b: 'a`.
 - **B.** No: it needs `where 'b: 'a`, like `pick` above.
@@ -373,6 +409,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s03c_inferred_struct_outlives`
+
+▶ Compiles with a warning (`explicit_outlives_requirements` enabled): [snippets/s03c_explicit_outlives_lint.rs](snippets/s03c_explicit_outlives_lint.rs)
+
 ### Where you must still write the bound
 
 Implied bounds come only from types in signatures, impl headers and struct fields. A type that appears somewhere else, such as an associated type value or an arbitrary `where` clause, gets no help.
@@ -388,6 +428,8 @@ impl<'a, T> Borrowed<'a> for T {
     type Out = &'a T;
 }
 ```
+
+▶ Must fail with E0309: [snippets/s03d_quiz_assoc_type_needs_bound.rs](snippets/s03d_quiz_assoc_type_needs_bound.rs)
 
 - **A.** Nothing: `T: 'a` is inferred, as it is for structs.
 - **B.** Error E0309: `` the parameter type `T` may not live long enough ``.
@@ -434,6 +476,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s04a_quiz_owned_type_is_static`
+
 - **A.** No: `s` is a local, so it is not `'static`.
 - **B.** Yes, it prints `"owned"` (with the quotes, from `Debug`).
 
@@ -464,6 +508,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0373: [snippets/s04b_quiz_spawn_borrows_local.rs](snippets/s04b_quiz_spawn_borrows_local.rs)
+
 - **A.** Error E0373: the closure may outlive the current function, but it borrows `v`.
 - **B.** It compiles, because `join` waits for the thread before `v` is dropped.
 
@@ -489,6 +535,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s04c_scoped_thread_borrows`
+
 With a generic payload the requirement lands on the type parameter, and the error code changes to E0310:
 
 ```rust
@@ -502,6 +550,8 @@ fn main() {
     run_in_background(1);
 }
 ```
+
+▶ Must fail with E0310: [snippets/s04d_generic_spawn_needs_static.rs](snippets/s04d_generic_spawn_needs_static.rs)
 
 ```text
 error[E0310]: the parameter type `T` may not live long enough
@@ -523,6 +573,8 @@ fn main() {
 }
 ```
 
+▶ Must fail to compile: [snippets/s04e_box_dyn_defaults_to_static.rs](snippets/s04e_box_dyn_defaults_to_static.rs)
+
 rustc reports `lifetime may not live long enough` and suggests `Box<dyn Display + '_>`, which ties the object to the input.
 
 ### Making a real `&'static`
@@ -541,6 +593,8 @@ fn main() {
     println!("{via_string}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s04f_leak_for_static_ref`
 
 ### Pitfalls
 
@@ -578,6 +632,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s05a_covariant_shortening`
+
 ### Why `&mut T` must be invariant in `T`
 
 If `&mut T` were covariant in `T`, you could view a `&mut Vec<&'static str>` as a `&mut Vec<&'a str>`, push a short-lived string, and the owner would later read it as `'static` after it was freed. The compiler rejects exactly that conversion:
@@ -593,6 +649,8 @@ fn main() {
     evil(&mut v, "also ok");
 }
 ```
+
+▶ Must fail to compile: [snippets/s05b_mut_ref_is_invariant.rs](snippets/s05b_mut_ref_is_invariant.rs)
 
 ```text
 error: lifetime may not live long enough
@@ -617,6 +675,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0597: [snippets/s05c_quiz_assign_through_mut_ref.rs](snippets/s05c_quiz_assign_through_mut_ref.rs)
+
 - **A.** It compiles and prints `short`.
 - **B.** It compiles; `'a` is inferred as the inner block, so `r` is shortened.
 - **C.** Error E0597: `` `s` does not live long enough ``.
@@ -631,6 +691,8 @@ Right. `&mut &'a str` is invariant in `&'a str`, so `'a` must be exactly `'stati
 </details>
 
 Interior mutability has the same problem, so `Cell<T>`, `RefCell<T>`, `UnsafeCell<T>` and `Mutex<T>` are all invariant in `T`. For `Cell` the compiler says `` the struct `Cell<T>` is invariant over the parameter `T` ``.
+
+▶ Must fail to compile: [snippets/s05c_cell_is_invariant.rs](snippets/s05c_cell_is_invariant.rs)
 
 ### Contravariance: function arguments
 
@@ -651,6 +713,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s05d_fn_pointer_contravariant`
+
 **Quiz:** And the reverse direction?
 
 ```rust
@@ -663,6 +727,8 @@ fn main() {
     let _g = narrow(takes_static);
 }
 ```
+
+▶ Must fail to compile: [snippets/s05e_quiz_narrow_fn_pointer.rs](snippets/s05e_quiz_narrow_fn_pointer.rs)
 
 - **A.** Compiles: `'static` outlives `'a`, so any conversion toward `'a` is allowed.
 - **B.** Error: `lifetime may not live long enough`, requiring `'a` to outlive `'static`.
@@ -686,6 +752,8 @@ struct RawSlice<'a, T> {
     len: usize,
 }
 ```
+
+▶ Must fail with E0392: [snippets/s05f_unused_lifetime_parameter.rs](snippets/s05f_unused_lifetime_parameter.rs)
 
 ```text
 error[E0392]: lifetime parameter `'a` is never used
@@ -725,6 +793,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s05g_phantomdata_raw_slice`
+
 **Quiz:** Using the `RawSlice` above, what does this `main` do?
 
 ```rust
@@ -752,6 +822,8 @@ fn main() {
     println!("{:?}", raw.first());
 }
 ```
+
+▶ Must fail with E0505: [snippets/s05h_quiz_phantomdata_tracks_loan.rs](snippets/s05h_quiz_phantomdata_tracks_loan.rs)
 
 - **A.** Error E0505: `` cannot move out of `v` because it is borrowed ``.
 - **B.** It compiles (raw pointers are not tracked) and reads freed memory at run time.
@@ -801,6 +873,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s06a_hrtb_elided_vs_explicit`
+
 **Quiz:** What if the lifetime is a parameter of the function instead?
 
 ```rust
@@ -813,6 +887,8 @@ fn main() {
     println!("{}", apply(str::trim));
 }
 ```
+
+▶ Must fail with E0597: [snippets/s06b_quiz_lifetime_param_on_fn.rs](snippets/s06b_quiz_lifetime_param_on_fn.rs)
 
 - **A.** Same as before: it prints `padded`.
 - **B.** Error E0597: `` `local` does not live long enough ``.
@@ -856,9 +932,15 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s06c_iterate_by_reference`
+
 Replace the binder with a function parameter `'a` (and add `C: 'a, T: 'a` so only the real problem remains) and you get the same failure as the quiz: `` error[E0597]: `c` does not live long enough ``, labelled "requires that `c` is borrowed for `'a`". The caller's `'a` cannot describe a borrow of a value that lives inside the function.
 
+▶ Must fail with E0597: [snippets/s06c_iterate_with_lifetime_param.rs](snippets/s06c_iterate_with_lifetime_param.rs)
+
 > Why `Item = &'a T` rather than `for<'a> <&'a C as IntoIterator>::Item: Debug`? The projection form is accepted at the definition, but with rustc 1.97 calling it with a `Vec` fails with E0277 and a note that "this is a known limitation of the trait solver that will be lifted in the future". Naming the item type sidesteps it.
+>
+> ▶ Must fail with E0277: [snippets/s06c_projection_bound_limitation.rs](snippets/s06c_projection_bound_limitation.rs)
 
 ### Closures that return references
 
@@ -870,6 +952,8 @@ fn main() {
     println!("{}", first_word("hello world"));
 }
 ```
+
+▶ Must fail to compile: [snippets/s06d_annotated_closure_not_higher_ranked.rs](snippets/s06d_annotated_closure_not_higher_ranked.rs)
 
 ```text
 error: lifetime may not live long enough
@@ -890,6 +974,8 @@ fn main() {
     println!("{}", first_word("a b"));
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s06e_hrtb_helper_for_closure`
 
 ### Pitfalls
 
@@ -930,7 +1016,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s07a_object_lifetime_default`
+
 Drop the `+ 'a` (and the struct's lifetime) and pushing `Box::new(&name)` fails with E0597. rustc spells the rule out in a note: `` due to object lifetime defaults, `Box<dyn std::fmt::Display>` actually means `Box<(dyn std::fmt::Display + 'static)>` ``.
+
+▶ Must fail with E0597: [snippets/s07a_box_dyn_without_lifetime.rs](snippets/s07a_box_dyn_without_lifetime.rs)
 
 ### `impl Trait` in return position: what gets captured
 
@@ -947,6 +1037,8 @@ fn main() {
     println!("{e:?}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s07b_rpit_captures_elided_lifetime`
 
 The flip side is over-capturing: the opaque type is assumed to borrow `v` even when the hidden type does not.
 
@@ -966,6 +1058,8 @@ fn main() {
     }
 }
 ```
+
+▶ Must fail with E0502: [snippets/s07c_quiz_overcapturing.rs](snippets/s07c_quiz_overcapturing.rs)
 
 - **A.** Error E0502: cannot borrow `v` as mutable because it is also borrowed as immutable.
 - **B.** It prints 0, 1, 2: the hidden type is `Range<usize>`, which holds no borrow.
@@ -999,6 +1093,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s07d_quiz_use_captures_nothing`
+
 - **A.** Still E0502: `use<>` only affects type parameters.
 - **B.** It compiles and prints `[0, 1, 2] [1, 2, 3, 4]`.
 
@@ -1030,10 +1126,16 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s07e_use_captures_one_lifetime`
+
 Without `use<'a>`, 2024 captures `'b` as well and this fails with E0597 `` `sep` does not live long enough ``. Two rules keep `use<..>` honest:
 
 - It is checked. If the hidden type does borrow a parameter you left out, you get E0700 (`hidden type ... captures lifetime that does not appear in bounds`).
-- It must list every type parameter in scope. Omitting one is an error: `` `impl Trait` must mention all type parameters in scope in `use<...>` ``, with the note "currently, all type parameters are required to be mentioned".
+- It must list every type parameter in scope. Omitting one is an error: `` `impl Trait` must mention all type parameters in scope in `use<...>` ``, with the note "currently, all type parameters are required to be mentioned in the precise captures list".
+
+▶ Without `use<'a>`, must fail with E0597: [snippets/s07e_without_use_captures_both.rs](snippets/s07e_without_use_captures_both.rs)
+
+▶ A hidden type that borrows an unlisted lifetime, must fail with E0700: [snippets/s07e_use_bound_is_checked.rs](snippets/s07e_use_bound_is_checked.rs)
 
 ```rust
 fn count<T>(items: Vec<T>) -> impl Fn() -> usize + use<> { // error: T missing
@@ -1045,6 +1147,8 @@ fn main() {
     println!("{}", count(vec![1, 2])());
 }
 ```
+
+▶ Must fail to compile: [snippets/s07f_use_must_list_type_params.rs](snippets/s07f_use_must_list_type_params.rs)
 
 ### Pitfalls
 
@@ -1078,6 +1182,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0502: [snippets/s08a_quiz_nll_problem_case_3.rs](snippets/s08a_quiz_nll_problem_case_3.rs)
+
 - **A.** Nothing: on the insert path the `get` borrow is clearly dead.
 - **B.** Error E0499, two mutable borrows of `*map`.
 - **C.** Error E0502: `` cannot borrow `*map` as mutable because it is also borrowed as immutable ``.
@@ -1088,6 +1194,8 @@ fn main() {
 **C.** Error E0502: `` cannot borrow `*map` as mutable because it is also borrowed as immutable ``.
 
 Right. The label explains it: "returning this value requires that `*map` is borrowed for `'1`". The `get_mut` version of the same function gives E0499 twice (for `insert` and the final `get_mut`).
+
+▶ Must fail with E0499: [snippets/s08a_get_mut_variant.rs](snippets/s08a_get_mut_variant.rs)
 
 </details>
 
@@ -1111,6 +1219,8 @@ fn main() {
     assert_eq!(map[&k], "new");
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s08b_same_logic_in_one_body`
 
 Polonius, the next-generation borrow checker being developed for rustc, reasons about which loans flow where and is designed to accept case #3. Until it ships on stable, use one of these:
 
@@ -1152,7 +1262,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-01-lifetimes --example s08c_case_3_workarounds`
+
 The index version matters because the reference-returning `find_or_push<'a>(v: &'a mut Vec<String>, s: &str) -> &'a String` hits the same E0502.
+
+▶ Must fail with E0502: [snippets/s08c_find_or_push_reference.rs](snippets/s08c_find_or_push_reference.rs)
 
 ### Pitfalls
 
@@ -1165,11 +1279,13 @@ The index version matters because the reference-returning `find_or_push<'a>(v: &
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution.
+Ordered from warm-up to harder.
+
+**Where to work:** [`src/exercises.rs`](src/exercises.rs) has one stub per exercise. Because the tests must compile against the stubs, the stubs already carry the fixed signatures; the broken starting programs below are in `snippets/`. Fix a starting program first (copy it, then `rustc --edition 2024 <file>.rs` until it compiles), then fill in the `todo!()`s and check with `cargo test -p advanced-01-lifetimes`. The reference solutions are in [`src/solutions.rs`](src/solutions.rs): `cargo test -p advanced-01-lifetimes --features solutions`.
 
 ### 1. One lifetime or two? [Level 1]
 
-This fails with E0597 `` `value_src` does not live long enough ``. Change only the struct and impl (not `main`) so it compiles, and explain why one lifetime was the wrong choice.
+This fails with E0597 `` `value_src` does not live long enough ``. Change only the struct and impl (not `main`) so it compiles, and explain why one lifetime was the wrong choice. In `src/exercises.rs`, implement `Pair` with one lifetime per field and `key_of`, which returns the key after the pair and a local value are gone (it compiles only because `key()` returns `&'k str`).
 
 ```rust
 struct Pair<'a> {
@@ -1196,6 +1312,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0597: [snippets/s09a_ex1_one_lifetime_start.rs](snippets/s09a_ex1_one_lifetime_start.rs)
+
 <details>
 <summary>Hint</summary>
 
@@ -1206,29 +1324,33 @@ With one lifetime, `'a` is inferred as the intersection of both borrows, so anyt
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-01-lifetimes --features solutions` checks -->
 ```rust
-struct Pair<'k, 'v> {
-    key: &'k str,
-    value: &'v str,
+pub struct Pair<'k, 'v> {
+    pub key: &'k str,
+    pub value: &'v str,
 }
 
 impl<'k, 'v> Pair<'k, 'v> {
-    fn key(&self) -> &'k str {
+    pub fn new(key: &'k str, value: &'v str) -> Self {
+        Pair { key, value }
+    }
+
+    pub fn key(&self) -> &'k str {
         self.key
+    }
+
+    pub fn value(&self) -> &'v str {
+        self.value
     }
 }
 
-fn main() {
-    let key_src = String::from("host");
-    let k;
-    {
-        let value_src = String::from("localhost");
-        let p = Pair { key: &key_src, value: &value_src };
-        assert_eq!(p.value, "localhost");
-        k = p.key();
-    }
-    assert_eq!(k, "host");
-    println!("{k}");
+pub fn key_of(line: &str) -> &str {
+    let (key, value) = line.split_once('=').unwrap_or((line, ""));
+    let normalised = value.trim().to_lowercase();
+    let pair = Pair::new(key.trim(), &normalised);
+    debug_assert_eq!(pair.value(), normalised);
+    pair.key()
 }
 ```
 
@@ -1250,12 +1372,13 @@ Store the unconsumed remainder as `rest: &'a str`, set `type Item = &'a str`, an
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-01-lifetimes --features solutions` checks -->
 ```rust
-struct Tokens<'a> {
-    rest: &'a str,
+pub struct Tokens<'a> {
+    pub rest: &'a str,
 }
 
-fn tokens(input: &str) -> Tokens<'_> {
+pub fn tokens(input: &str) -> Tokens<'_> {
     Tokens { rest: input }
 }
 
@@ -1274,23 +1397,6 @@ impl<'a> Iterator for Tokens<'a> {
         Some(tok)
     }
 }
-
-fn main() {
-    let src = String::from("  let x =  42 ;");
-    let first;
-    let all: Vec<&str>;
-    {
-        let mut it = tokens(&src);
-        first = it.next().unwrap();
-        let second = it.next().unwrap(); // first is still usable
-        assert_eq!((first, second), ("let", "x"));
-        all = tokens(&src).collect();
-    } // both iterators are gone
-    assert_eq!(first, "let");
-    assert_eq!(all, ["let", "x", "=", "42", ";"]);
-    assert_eq!(tokens("   ").next(), None);
-    println!("{all:?}");
-}
 ```
 
 `Iterator::next` takes `&mut self`, but the item type names `'a`, the input's lifetime, so items never borrow the iterator. That is also why `Iterator` can't express items borrowing from the iterator itself (the "lending iterator" problem).
@@ -1299,7 +1405,7 @@ fn main() {
 
 ### 3. Fix the invariance trap [Level 3]
 
-This fails with E0499 on the second `add` and E0502 on `names.len()`. Fix the signature of `add` only, and explain the role of variance.
+This fails with E0499 on the second `add` and E0502 on `names.len()`. Fix the signature of `add` only, and explain the role of variance. In `src/exercises.rs`, implement `add` and `add_all`, which calls `add` in a loop (with the broken signature the loop itself fails with E0499).
 
 ```rust
 fn add<'a>(names: &'a mut Vec<&'a str>, name: &'a str) {
@@ -1316,6 +1422,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0499: [snippets/s09c_ex3_invariance_trap_start.rs](snippets/s09c_ex3_invariance_trap_start.rs)
+
 <details>
 <summary>Hint</summary>
 
@@ -1326,19 +1434,16 @@ The outer `&mut` and the strings inside the vector have nothing to do with each 
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-01-lifetimes --features solutions` checks -->
 ```rust
-fn add<'a>(names: &mut Vec<&'a str>, name: &'a str) {
+pub fn add<'a>(names: &mut Vec<&'a str>, name: &'a str) {
     names.push(name);
 }
 
-fn main() {
-    let alice = String::from("alice");
-    let bob = String::from("bob");
-    let mut names = Vec::new();
-    add(&mut names, &alice);
-    add(&mut names, &bob);
-    assert_eq!(names, ["alice", "bob"]);
-    println!("{}", names.len());
+pub fn add_all<'a>(names: &mut Vec<&'a str>, new: &[&'a str]) {
+    for name in new {
+        add(names, name);
+    }
 }
 ```
 
@@ -1368,6 +1473,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0597: [snippets/s09d_ex4_lifetime_param_start.rs](snippets/s09d_ex4_lifetime_param_start.rs)
+
 <details>
 <summary>Hint</summary>
 
@@ -1378,10 +1485,9 @@ Who picks `'a`? The borrows of `c` are created inside the function, after the ca
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: this is the code of src/solutions.rs, which `cargo test -p advanced-01-lifetimes --features solutions` checks -->
 ```rust
-use std::collections::VecDeque;
-
-fn count_and_len<C>(c: C) -> (usize, usize)
+pub fn count_and_len<C>(c: C) -> (usize, usize)
 where
     for<'a> &'a C: IntoIterator<Item = &'a String>,
 {
@@ -1391,14 +1497,6 @@ where
         len += s.len();
     }
     (count, len)
-}
-
-fn main() {
-    assert_eq!(count_and_len(vec![String::from("ab"), String::from("cde")]), (2, 5));
-    assert_eq!(count_and_len([String::from("x"), String::new()]), (2, 1));
-    assert_eq!(count_and_len(VecDeque::from([String::from("four")])), (1, 4));
-    assert_eq!(count_and_len(Vec::<String>::new()), (0, 0));
-    println!("ok");
 }
 ```
 
@@ -1444,6 +1542,8 @@ fn main() {
     println!("{v:?}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-01-lifetimes --example s10a_quiz_push_static_into_vec`
 
 - **A.** Yes, it prints `["local", "default"]`.
 - **B.** No: invariance forbids putting a `&'static str` into a `Vec<&'a str>`.

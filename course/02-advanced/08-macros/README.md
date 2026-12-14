@@ -2,7 +2,15 @@
 
 # Macros: from macro\_rules to derive
 
-How the compiler matches and expands `macro_rules!`, why hygiene behaves the way it does, and how to write function-like, attribute and derive procedural macros that give good errors. The `macro_rules!` snippets were compiled with rustc 1.97 on the 2024 edition (paste them into the [Rust Playground](https://play.rust-lang.org/?edition=2024)); the proc macros were built against syn 2.0.119, quote 1.0.47 and proc-macro2 1.0.107.
+How the compiler matches and expands `macro_rules!`, why hygiene behaves the way it does, and how to write function-like, attribute and derive procedural macros that give good errors. Every code block is backed by a program in this crate, checked with rustc 1.97 on the 2024 edition (the `macro_rules!` ones can also be pasted into the [Rust Playground](https://play.rust-lang.org/?edition=2024)). The proc macros are built against syn 2.0.119, quote 1.0.47 and proc-macro2 1.0.107. syn 3.0 is out on crates.io now; this lesson still uses syn 2 and has not been ported.
+
+## How to use this lesson
+
+- `examples/`: every runnable block, named by section (`s04_config_muncher.rs`, `quiz_s01_rule_order.rs`, ...). Run one with `cargo run -p advanced-08-macros --example <name>`.
+- `snippets/`: `macro_rules!` blocks that must fail to compile, each with the error it must produce in its first line.
+- `derive/`: the proc-macro crate (package `advanced-08-macros-derive`) with every procedural macro of sections 7 to 9. The examples import it as `pm` (`use advanced_08_macros_derive as pm;`) or import its macros by name. Snippets are compiled by plain `rustc` without dependencies, so the proc-macro error demos are `compile_fail` doctests in [src/compile_fail.rs](src/compile_fail.rs) instead.
+- Exercises (section 9): write your code in `src/exercises.rs` and run `cargo test -p advanced-08-macros`. Reference solutions are in `src/solutions.rs` (`cargo test -p advanced-08-macros --features solutions`).
+- `cargo xtask check course/02-advanced/08-macros` builds everything (the derive crate as a dependency), runs every example, compiles every snippet and runs the tests and doctests against the solutions.
 
 **Sections:** [1 · Matching](#s1) · [2 · Fragments](#s2) · [3 · Repetition](#s3) · [4 · Munchers](#s4) · [5 · Hygiene](#s5) · [6 · Built-ins](#s6) · [7 · Proc macros](#s7) · [8 · Derives](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
@@ -43,6 +51,8 @@ fn main() {
 
 Right. `x` is a valid expression, so `which!` stops at its first rule. Only `which_rev!`, which lists `ident` first, reaches the ident rule. Order specific rules before general ones.
 
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s01_rule_order`
+
 </details>
 
 ### No backtracking once a fragment parser starts
@@ -72,7 +82,9 @@ error: expected expression, found end of macro arguments
   |                       while parsing this `match` expression
 ```
 
-`match` can begin an expression, so the parser starts a `match` expression, runs out of tokens and errors. The `(match)` rule is never tried. Change the keyword to `struct`, which cannot begin an expression, and the same macro returns `"keyword"`, because the `expr` rule is rejected before any parsing happens. The fix in both cases is to put literal-token rules first.
+▶ Must fail to compile: [snippets/s01_no_backtracking.rs](snippets/s01_no_backtracking.rs)
+
+`match` can begin an expression, so the parser starts a `match` expression, runs out of tokens and errors. The `(match)` rule is never tried. Change the keyword to `struct`, which cannot begin an expression, and the same macro returns `"keyword"`, because the `expr` rule is rejected before any parsing happens (`cargo run -p advanced-08-macros --example s01_literal_rule_after_expr`). The fix in both cases is to put literal-token rules first.
 
 ### Local ambiguity
 
@@ -91,6 +103,8 @@ fn main() {
 error: local ambiguity when calling macro `last`: multiple parsing options: built-in NTs ident ('i') or ident ('j').
 ```
 
+▶ Must fail to compile: [snippets/s01_local_ambiguity.rs](snippets/s01_local_ambiguity.rs)
+
 Matching the last element of a list is a job for recursion (Section 4), or for a syntax where the special element comes first.
 
 ### Delimiters and position
@@ -108,7 +122,9 @@ fn main() { println!("{}", one() + two()); }
 error: macros that expand to items must be delimited with braces or followed by a semicolon
 ```
 
-The output of a macro is parsed according to where the call sits: as an expression, a pattern, a type, one or more statements, or one or more items. In expression position the expansion must be exactly one expression. A transcriber that emits `let a = 1; a + 1` fails there with `` error: macro expansion ignores `a` and any tokens following `` (plus a deny-by-default `semicolon_in_expressions_from_macros` error). Wrap the body in an extra pair of braces so it expands to a block expression:
+▶ Must fail to compile: [snippets/s01_item_macro_needs_semicolon.rs](snippets/s01_item_macro_needs_semicolon.rs)
+
+The output of a macro is parsed according to where the call sits: as an expression, a pattern, a type, one or more statements, or one or more items. In expression position the expansion must be exactly one expression. A transcriber that emits `let a = 1; a + 1` fails there with ``error: expected expression, found `let` statement``, then `` error: macro expansion ignores `a` and any tokens following `` and a deny-by-default `semicolon_in_expressions_from_macros` error ([snippets/s01_statements_in_expression_position.rs](snippets/s01_statements_in_expression_position.rs)). Wrap the body in an extra pair of braces so it expands to a block expression:
 
 ```rust
 macro_rules! two_stmts { () => {{ let a = 1; a + 1 }}; }
@@ -118,6 +134,8 @@ fn main() {
     println!("{x}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-08-macros --example s01_block_expression_transcriber`
 
 **Quiz:** `two!` expands to the literal `2`. What happens with `f`?
 
@@ -136,6 +154,10 @@ fn f() -> i32 { two!{} - 1 }
 **C.** It does not compile: `error[E0308]: mismatched types`, expected `()`, found integer
 
 Right. A braced macro call at the start of a statement is parsed as a statement on its own, just like a `{ 2 }` block would be. A non-tail expression statement must have type `()`, so `2` is rejected. `two!() - 1` or `(two!{}) - 1` both return 1.
+
+▶ Must fail with E0308: [snippets/quiz_s01_braced_call_is_statement.rs](snippets/quiz_s01_braced_call_is_statement.rs)
+
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s01_braced_call_fixes` (the two fixes)
 
 </details>
 
@@ -156,7 +178,7 @@ A metavariable is written `$name:spec`. The specifier decides what the matcher a
 |---|---|---|
 | `expr`, `expr_2021` | An expression. In edition 2024 `expr` also matches `_` and `const { .. }`. | `=>` `,` `;` |
 | `stmt` | A statement without its trailing semicolon | `=>` `,` `;` |
-| `pat` | A pattern, including top-level `a \| b` | `=>` `,` `=` `if` `in` |
+| `pat` | A pattern, including top-level `a \| b` | `=>` `,` `=` `if` `if let` `in` |
 | `pat_param` | A pattern without top-level `\|` | as `pat`, plus `\|` |
 | `ty`, `path` | A type; a path such as `std::vec::Vec<u8>` | `{` `[` `=>` `,` `>` `=` `:` `;` `\|` `as` `where` |
 | `ident`, `lifetime`, `literal`, `tt`, `block`, `item`, `meta` | An identifier; `'a`; a literal, including `-1`; any single token tree; `{ .. }`; an item; attribute contents | Anything |
@@ -178,6 +200,8 @@ error: `$a:expr` is followed by `$b:expr`, which is not allowed for `expr` fragm
   = note: allowed there are: `=>`, `,` or `;`
 ```
 
+▶ Must fail to compile: [snippets/s02_follow_set_expr.rs](snippets/s02_follow_set_expr.rs)
+
 The usual fixes are a separator (`$a:expr, $b:expr`), a different fragment (`$a:tt` if a single token is enough), or wrapping the fragment in a group (`($a:expr) $b:expr`, since a group may be followed by anything).
 
 ### Patterns: pat versus pat\_param
@@ -196,7 +220,10 @@ error: `$p:pat` is followed by `|`, which is not allowed for `pat` fragments
   |                       ------ ^ not allowed after `pat` fragments
   |                       |
   |                       help: try a `pat_param` fragment specifier instead: `$p:pat_param`
+  = note: allowed there are: `=>`, `,`, `=`, `if`, `if let` or `in`
 ```
+
+▶ Must fail to compile: [snippets/s02_pat_followed_by_pipe.rs](snippets/s02_pat_followed_by_pipe.rs)
 
 ```rust
 macro_rules! is_any { ($v:expr, $($p:pat_param)|+) => { matches!($v, $($p)|+) }; }
@@ -208,6 +235,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-08-macros --example s02_pat_param_alternatives`
 
 ### The edition 2024 change to expr
 
@@ -234,6 +263,8 @@ fn main() {
 
 Right. Under 2024 rules `_` is an expression, so `new_expr!` takes its first rule. `expr_2021` rejects `_`, so `old_expr!` falls through to the literal `(_)` rule.
 
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s02_expr_2024_underscore`
+
 </details>
 
 ### Captured fragments are opaque
@@ -259,6 +290,8 @@ macro_rules! via_tt { ($t:tt) => { inner!($t) }; }
 
 Right. The `expr` capture is forwarded as an opaque expression node, which no longer looks like the token `1`, so only the `$e:expr` rule fits. A `tt` capture forwards the raw token. A `$l:literal` capture behaves like `expr` here: it also gives `"some expr"`.
 
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s02_captured_fragments_opaque`
+
 </details>
 
 A few more fragments in action. Note that `vis` can match nothing, and `literal` accepts a leading minus sign:
@@ -280,6 +313,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s02_more_fragments`
+
 ### Pitfalls
 
 - Follow-set errors are reported at the definition, so an unused macro can still break the build.
@@ -291,9 +326,9 @@ fn main() {
 
 ## Repetition
 
-A repetition is written `$( ... ) sep op`. The operator is `*` (zero or more), `+` (one or more) or `?` (zero or one). The optional separator is a single token; `?` takes none, and `$($x:ident),?` is rejected with `` the `?` macro repetition operator does not take a separator ``.
+A repetition is written `$( ... ) sep op`. The operator is `*` (zero or more), `+` (one or more) or `?` (zero or one). The optional separator is a single token; `?` takes none, and `$($x:ident),?` is rejected with `` the `?` macro repetition operator does not take a separator `` ([snippets/s03_question_mark_takes_no_separator.rs](snippets/s03_question_mark_takes_no_separator.rs)).
 
-In the transcriber, every metavariable must be used at the same repetition depth it was captured at. Use a repeated variable outside its repetition and you get `` error: variable `x` is still repeating at this depth ``. Write a repetition that contains no repeated variable and you get `error: attempted to repeat an expression containing no syntax variables matched as repeating at this depth`: the compiler needs at least one variable to know how many times to loop.
+In the transcriber, every metavariable must be used at the same repetition depth it was captured at. Use a repeated variable outside its repetition and you get `` error: variable `x` is still repeating at this depth `` ([snippets/s03_still_repeating_at_this_depth.rs](snippets/s03_still_repeating_at_this_depth.rs)). Write a repetition that contains no repeated variable and you get `error: attempted to repeat an expression containing no syntax variables matched as repeating at this depth` ([snippets/s03_repetition_without_variables.rs](snippets/s03_repetition_without_variables.rs)): the compiler needs at least one variable to know how many times to loop.
 
 **Quiz:** Two lists are zipped in one repetition. What happens with this call?
 
@@ -311,6 +346,8 @@ fn main() { let (x, y, z, p, q) = (1, 2, 3, 4, 5); let _ = zip!(x, y ; p, q, z);
 **B.** Compile error: `` meta-variable `a` repeats 2 times, but `b` repeats 3 times ``
 
 Right. Variables in the same repetition advance in lockstep and must have the same count. The error points at the transcriber repetition. Note this is checked per call, so `zip!(x, y ; p, q)` works fine.
+
+▶ Must fail to compile: [snippets/quiz_s03_zip_counts_differ.rs](snippets/quiz_s03_zip_counts_differ.rs)
 
 </details>
 
@@ -338,6 +375,8 @@ fn main() {
 [[1, 2], [3, 4]] [("a", 1), ("a", 2), ("b", 3)]
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s03_nested_repetition`
+
 ### Trailing separators
 
 **Quiz:** Does this call compile?
@@ -357,9 +396,11 @@ fn main() { let _ = strict![1, 2, 3,]; }
 
 Right. `$(...),*` means items separated by commas. After the third comma the matcher expects another expression and hits the end. Add `$(,)?` after the repetition to accept an optional trailing comma.
 
+▶ Must fail to compile: [snippets/quiz_s03_trailing_comma.rs](snippets/quiz_s03_trailing_comma.rs)
+
 </details>
 
-Writing the separator inside the group, as `$($x:expr,)*`, is a different grammar: a comma is then required after *every* item, so `every![1, 2]` fails while `every![1, 2,]` works. The `?` operator is handy for optional pieces; here an optional port overrides a default:
+Writing the separator inside the group, as `$($x:expr,)*`, is a different grammar: a comma is then required after *every* item, so `every![1, 2]` fails while `every![1, 2,]` works ([snippets/s03_separator_inside_group.rs](snippets/s03_separator_inside_group.rs)). The `?` operator is handy for optional pieces; here an optional port overrides a default:
 
 ```rust
 macro_rules! addr {
@@ -373,9 +414,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s03_optional_port`
+
 ### Counting
 
-Stable Rust has no built-in count. The `${count(x)}` metavariable expression exists but is unstable (`error[E0658]: meta-variable expressions are unstable`). Two idioms cover it. The recursive one is easy to read but uses one level of recursion per token. The slice one replaces each token with `()` and asks for the slice length, which is a constant expression and does not recurse at all:
+Stable Rust has no built-in count. The `${count($x)}` metavariable expression exists but is unstable (`error[E0658]: meta-variable expressions are unstable`, [snippets/s03_count_metavar_expr_unstable.rs](snippets/s03_count_metavar_expr_unstable.rs)). Two idioms cover it. The recursive one is easy to read but uses one level of recursion per token. The slice one replaces each token with `()` and asks for the slice length, which is a constant expression and does not recurse at all:
 
 ```rust
 macro_rules! count_rec {
@@ -396,6 +439,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s03_counting`
+
 `count_slice!` handles 200 tokens without complaint; `count_rec!` hits the recursion limit on the same input (next section).
 
 ### Pitfalls
@@ -415,7 +460,9 @@ A macro may call itself. Each nested call counts toward the crate's `recursion_l
 error: recursion limit reached while expanding `count_rec!`
 ```
 
-The help line suggests `#![recursion_limit = "256"]` at the crate root, which makes `count_rec!` work on 200 tokens. Raising the limit is fine for a known input size, but it is better to design macros whose depth does not grow with input length.
+▶ Must fail to compile: [snippets/s04_count_rec_recursion_limit.rs](snippets/s04_count_rec_recursion_limit.rs) (200 tokens)
+
+The help line suggests `#![recursion_limit = "256"]` at the crate root, which makes `count_rec!` work on 200 tokens (`cargo run -p advanced-08-macros --example s04_recursion_limit_raised`). Raising the limit is fine for a known input size, but it is better to design macros whose depth does not grow with input length.
 
 ### The incremental tt muncher
 
@@ -452,6 +499,8 @@ fn main() {
 [("name", "server"), ("port", "8080"), ("tags", "a,b"), ("debug", "true")]
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s04_config_muncher`
+
 Two details carry the design. `$(, $($rest:tt)*)?` after each value consumes the comma when there is one, so a trailing comma simply leaves an empty remainder. And every pair costs one recursion level, with the accumulator re-matched each time, so a muncher is quadratic in token count and bounded by the recursion limit. That is fine for configuration-sized inputs, not for thousands of items.
 
 **Quiz:** The internal rule is listed after the entry rule. What happens?
@@ -474,6 +523,8 @@ fn main() { let _ = bad!(); }
 **A.** Recursion limit error: `` recursion limit reached while expanding `bad!` ``
 
 Right. `bad!(@munch)` is matched by the first rule again (`$($input:tt)*` accepts anything), which produces `bad!(@munch @munch)`, and so on until the limit. Overlapping rules are legal; order is the only tie-breaker.
+
+▶ Must fail to compile: [snippets/quiz_s04_internal_rule_after_catch_all.rs](snippets/quiz_s04_internal_rule_after_catch_all.rs)
 
 </details>
 
@@ -513,6 +564,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s04_state_machine_dsl`
+
 ### Pitfalls
 
 - Put internal `@rules` before any catch-all rule, or every internal call re-enters the entry point.
@@ -544,6 +597,8 @@ error[E0425]: cannot find value `x` in this scope
 help: an identifier with the same name is defined here, but is not accessible due to macro hygiene
 ```
 
+▶ Must fail with E0425: [snippets/s05_hygiene_local_let.rs](snippets/s05_hygiene_local_let.rs)
+
 To share a name, let the caller supply it. An identifier that arrives through `$name:ident` carries the caller's context. Items and fields are not hygienic, so a `fn` defined in a macro is visible to the caller. Hygiene also protects the caller's expressions from the macro's own locals:
 
 ```rust
@@ -562,6 +617,8 @@ fn main() {
     assert_eq!(shadow_safe!(x * 2), 12);
 }
 ```
+
+▶ Run: `cargo run -p advanced-08-macros --example s05_caller_supplied_names`
 
 **Quiz:** The macro body mentions `y`, and the caller has a `y` in scope at the call site. What happens?
 
@@ -583,11 +640,13 @@ fn main() {
 
 Right. Local variables resolve at the definition site, and at the definition (crate top level) there is no `y`. The compiler even adds `help: an identifier with the same name exists, but is not accessible due to macro hygiene`. Define the macro inside `main` after `let y`, or pass `y` in as an `ident`, and it prints 6.
 
+▶ Must fail with E0425: [snippets/quiz_s05_hygiene_call_site_local.rs](snippets/quiz_s05_hygiene_call_site_local.rs)
+
 </details>
 
 ### $crate
 
-Function and type paths resolve at the call site, so an exported macro that calls `helper()` breaks in any crate that has not imported `helper` (`` error[E0425]: cannot find function `helper` in this scope ``). Write `$crate::helper` instead. `$crate` expands to the defining crate whatever name the user gave it in `Cargo.toml`, which is also how `#[doc(hidden)] pub mod __private` helpers are reached:
+Function and type paths resolve at the call site, so an exported macro that calls `helper()` breaks in any crate that has not imported `helper` (`` error[E0425]: cannot find function `helper` in this scope ``, checked by the `scaled_bare!` doctest in [src/lib.rs](src/lib.rs)). Write `$crate::helper` instead. `$crate` expands to the defining crate whatever name the user gave it in `Cargo.toml`, which is also how `#[doc(hidden)] pub mod __private` helpers are reached:
 
 ```rust
 // Library crate `mylib`
@@ -602,6 +661,8 @@ macro_rules! scaled { ($e:expr) => { $crate::helper($e) }; }
 macro_rules! uses_private { () => { $crate::__private::secret() }; }
 ```
 
+▶ This is the lesson crate itself: the same items are at the end of [src/lib.rs](src/lib.rs).
+
 ```rust
 // Binary crate, linked with mylib under its own name and again as `renamed`
 use mylib::{scaled, uses_private};
@@ -612,9 +673,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s05_crate_paths` (imports the lesson crate as `mylib` and as `renamed`)
+
 ### Textual scope, macro\_use and macro\_export
 
-A `macro_rules!` definition is visible from the point it appears to the end of the enclosing module, textually, like a `let`. Use it earlier in the file and you get `` error: cannot find macro `early` in this scope ``, with a note that a macro of that name appears later. The scope ends with the module unless the module is marked `#[macro_use]`, which extends it into the rest of the parent:
+A `macro_rules!` definition is visible from the point it appears to the end of the enclosing module, textually, like a `let`. Use it earlier in the file and you get `` error: cannot find macro `early` in this scope ``, with a note that a macro with the same name exists but appears later ([snippets/s05_macro_used_before_definition.rs](snippets/s05_macro_used_before_definition.rs)). The scope ends with the module unless the module is marked `#[macro_use]`, which extends it into the rest of the parent:
 
 ```rust
 #[macro_use]
@@ -636,6 +699,8 @@ fn main() {
     assert_eq!(other::f(), 42);
 }
 ```
+
+▶ Run: `cargo run -p advanced-08-macros --example s05_textual_scope_macro_use`
 
 The `pub(crate) use twice;` line gives the macro an ordinary path, so it can be imported and named like any item. `#[macro_export]` does something more drastic: it places the macro at the crate root, for this crate and for dependents, no matter how deeply it is defined.
 
@@ -659,15 +724,17 @@ fn main() { let _ = deep::exported!(); }
 
 Right. `#[macro_export]` puts the macro at the crate root, so its path is `crate::exported!` (or `mylib::exported!` from outside), and it is not reachable through `deep`.
 
+▶ Must fail with E0433: [snippets/quiz_s05_macro_export_path.rs](snippets/quiz_s05_macro_export_path.rs)
+
 </details>
 
-Declarative macros 2.0 (`pub macro m() { .. }`), with real module scoping and definition-site hygiene, are still unstable: `` error[E0658]: `macro` is experimental ``.
+Declarative macros 2.0 (`pub macro m() { .. }`), with real module scoping and definition-site hygiene, are still unstable: `` error[E0658]: `macro` is experimental `` ([snippets/s05_decl_macro_2_unstable.rs](snippets/s05_decl_macro_2_unstable.rs)).
 
 ### Pitfalls
 
 - A macro that should introduce a variable for the caller must take its name as `$name:ident`.
 - Every function, type or module path in an exported macro should start with `$crate::` or `::std::`; a bare path is resolved in the user's scope.
-- `#[macro_export]` flattens to the crate root, so two exported macros with the same name in different modules fail with `` error[E0428]: the name `same` is defined multiple times ``.
+- `#[macro_export]` flattens to the crate root, so two exported macros with the same name in different modules fail with `` error[E0428]: the name `same` is defined multiple times `` ([snippets/s05_macro_export_name_clash.rs](snippets/s05_macro_export_name_clash.rs)).
 - Order matters within a file: define (or `#[macro_use]`-import) a macro before the first use.
 
 <a id="s6"></a>
@@ -691,8 +758,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s06_builtins` (reads [examples/greeting.txt](examples/greeting.txt))
+
 - `stringify!` turns tokens into a string without evaluating them; whitespace is normalized, and the exact spacing is not guaranteed across compiler versions, so do not compare it in tests you care about.
-- `concat!` takes literals only. `concat!("x = ", x)` fails with `error: expected a literal`.
+- `concat!` takes literals only. `concat!("x = ", x)` fails with `error: expected a literal` ([snippets/s06_concat_needs_literals.rs](snippets/s06_concat_needs_literals.rs)).
 - `include_str!` and `include_bytes!` read a file relative to the current source file, at compile time.
 - `format_args!` is the allocation-free core under `format!`, `println!` and `write!`: it produces a `fmt::Arguments` that borrows its arguments.
 
@@ -716,6 +785,8 @@ fn main() {
 
 Right. `line!`, `column!` and `file!` report the location of the first macro invocation leading up to them, which is what makes them useful inside logging and assertion macros.
 
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s06_file_line_column`
+
 </details>
 
 ### compile\_error! for custom diagnostics
@@ -738,6 +809,8 @@ fn main() {
 error: unsupported width: 12
 ```
 
+▶ Must fail to compile: [snippets/s06_compile_error_fallback.rs](snippets/s06_compile_error_fallback.rs) (the custom message, then the follow-on E0308)
+
 The span points at the `compile_error!` in the rule and notes the invocation. Follow-on errors can still appear (here an E0308, because the failed expansion stands in for a type), but the first message is yours.
 
 ### cfg! versus #[cfg]
@@ -756,6 +829,8 @@ fn main() {
 
 The `#[cfg(any())]` function (`any()` with no arguments is always false) is never checked, so its call to a missing function is fine. The `cfg!` branch is dead at run time but still type checked, and fails with `error[E0308]: mismatched types`.
 
+▶ Must fail with E0308: [snippets/s06_cfg_macro_type_checks.rs](snippets/s06_cfg_macro_type_checks.rs)
+
 ### Pitfalls
 
 - `concat!` and `include_str!` need literals; a `const` or a variable does not work.
@@ -773,16 +848,16 @@ A procedural macro is a Rust function that the compiler loads and runs during ex
 error: `proc-macro` crate types currently cannot export any items other than functions tagged with `#[proc_macro]`, `#[proc_macro_derive]`, or `#[proc_macro_attribute]`
 ```
 
-The entry points take and return `proc_macro::TokenStream`, which exists only inside the compiler. Everything else uses `proc_macro2::TokenStream`, a mirror type that also works in unit tests; `syn` parses tokens into syntax trees and `quote!` builds tokens back. The examples here use syn 2.0.119 (features `full` and `extra-traits`), quote 1.0.47 and proc-macro2 1.0.107.
+The entry points take and return `proc_macro::TokenStream`, which exists only inside the compiler. Everything else uses `proc_macro2::TokenStream`, a mirror type that also works in unit tests; `syn` parses tokens into syntax trees and `quote!` builds tokens back. The examples here use syn 2.0.119 (feature `full`), quote 1.0.47 and proc-macro2 1.0.107. (syn 3.0 exists; this code targets syn 2.) All of this section's and the next section's macros are in [derive/src/lib.rs](derive/src/lib.rs).
 
 ### A function-like macro with a custom parser
 
-`sum_ints!(1, 2, 3)` adds integer literals at compile time. A small type implementing `syn::parse::Parse` describes the input grammar, and `parse_macro_input!` turns a parse failure into a compile error and returns early. The import block at the top is shared by every macro in this section and the next (`format_ident!` builds identifiers such as `get_width` from pieces):
+`sum_ints!(1, 2, 3)` adds integer literals at compile time. A small type implementing `syn::parse::Parse` describes the input grammar, and `parse_macro_input!` turns a parse failure into a compile error and returns early. The import block at the top is shared by every macro in this section and the next:
 
 ```rust
 use proc_macro::TokenStream;
 use proc_macro2::{Literal, Span};
-use quote::{format_ident, quote};
+use quote::quote;
 use syn::{
     parse::{Nothing, Parse, ParseStream},
     parse_macro_input,
@@ -821,6 +896,8 @@ pub fn sum_ints(input: TokenStream) -> TokenStream {
 }
 ```
 
+▶ Compiled as part of [derive/src/lib.rs](derive/src/lib.rs). Run: `cargo run -p advanced-08-macros --example s07_sum_ints`
+
 `syn::Error::new_spanned` attaches the message to the offending tokens, and `to_compile_error()` turns it into a `compile_error!` invocation carrying that span. The user sees an ordinary diagnostic pointing into their own code:
 
 ```text
@@ -831,7 +908,11 @@ error: sum_ints! only accepts integer literals
   |                                           ^
 ```
 
-Grammar errors come from syn for free: `sum_ints!(1 2)` reports `` error: expected `,` `` under the `2`. One subtle point: interpolating an `i128` variable directly with `quote!(#total)` emits a *suffixed* literal (`6i128`), so `let small: u8 = ...` fails with `` expected `u8`, found `i128` ``. `Literal::i128_unsuffixed` leaves the type to inference, which is why `let small: u8 = sum_ints!(1, 2, 3);` works.
+▶ Must fail to compile: the first doctest in [src/compile_fail.rs](src/compile_fail.rs) (`cargo test -p advanced-08-macros --doc`)
+
+Grammar errors come from syn for free: `sum_ints!(1 2)` reports `` error: expected `,` `` under the `2`. One subtle point: interpolating an `i128` variable directly with `quote!(#total)` emits a *suffixed* literal (`6i128`), so `let small: u8 = ...` fails with `` expected `u8`, found `i128` ``. `Literal::i128_unsuffixed` leaves the type to inference, which is why `let small: u8 = sum_ints!(1, 2, 3);` works. The grammar error is checked by the second doctest in [src/compile_fail.rs](src/compile_fail.rs), and the suffix difference is shown by:
+
+▶ Run: `cargo run -p advanced-08-macros --example s07_quote_integer_suffix`
 
 ### An attribute macro: #[log\_calls]
 
@@ -862,6 +943,8 @@ pub fn log_calls(attr: TokenStream, item: TokenStream) -> TokenStream {
 }
 ```
 
+▶ Compiled as part of [derive/src/lib.rs](derive/src/lib.rs), next to `log_calls_naive` (used in a quiz below). Run: `cargo run -p advanced-08-macros --example s07_log_calls`
+
 Applied to `fn add(a: i32, b: i32) -> i32 { a + b }`, this roughly expands to the following (minus the hygiene on `name` and `result`, which plain source cannot express). The hand-written version prints the same two lines and returns the same value:
 
 ```rust
@@ -874,7 +957,9 @@ fn add(a: i32, b: i32) -> i32 {
 }
 ```
 
-Bad input gets precise errors without extra code: `#[log_calls(verbose)]` fails with `error: unexpected token` under `verbose` (from `Nothing`), and putting the attribute on a struct fails with `` error: expected `fn` `` (from parsing `ItemFn`). On an `async fn` the wrapper code becomes part of the async body, so it runs when the future is polled, not when it is created.
+▶ Run: `cargo run -p advanced-08-macros --example s07_log_calls_expanded_by_hand`
+
+Bad input gets precise errors without extra code: `#[log_calls(verbose)]` fails with `error: unexpected token` under `verbose` (from `Nothing`), and putting the attribute on a struct fails with `` error: expected `fn` `` (from parsing `ItemFn`). Both are `compile_fail` doctests in [src/compile_fail.rs](src/compile_fail.rs). On an `async fn` the wrapper code becomes part of the async body, so it runs when the future is polled, not when it is created (the `s07_log_calls` example shows this).
 
 **Quiz:** The function returns early. What does `early(5)` print?
 
@@ -898,6 +983,8 @@ fn early(x: i32) -> i32 {
 **B.** Only `enter early`
 
 Right. The original body is pasted in as a block expression, and `return` inside a block returns from the enclosing function, skipping the exit line. `?` behaves the same way. To log every exit, run the body in a closure or an inner function, or use a guard value whose `Drop` prints.
+
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s07_log_calls_early_return`
 
 </details>
 
@@ -924,6 +1011,8 @@ fn greet_naive(name: &str) -> String {
 **A.** `"hi greet_naive"`
 
 Right. The generated `let name = "greet_naive";` has a call-site span, so it shadows the parameter, and the user's body then reads the macro's `name`. The compiler even warns `` unused variable: `name` `` on the parameter. With `Span::mixed_site()` the result is `"hi Ana"`.
+
+▶ Run: `cargo run -p advanced-08-macros --example quiz_s07_log_calls_naive` (shows both, and the warning when it builds)
 
 </details>
 
@@ -1020,10 +1109,12 @@ fn describe_impl(mut input: DeriveInput) -> syn::Result<proc_macro2::TokenStream
 }
 ```
 
+▶ Compiled as part of [derive/src/lib.rs](derive/src/lib.rs).
+
 Things worth noticing:
 
 - `parse_nested_meta` walks `#[describe(a, b = "x")]` one entry at a time; `meta.error` produces an error spanned on the bad entry.
-- `split_for_impl` returns the three pieces an impl needs: `impl<T>`, `Wrapper<T>` and the where clause. Emit `impl #name` without them and a generic struct fails with `` error[E0107]: missing generics for struct `W` ``.
+- `split_for_impl` returns the three pieces an impl needs: `impl<T>`, `Wrapper<T>` and the where clause. Emit `impl #name` without them and a generic struct fails with `` error[E0107]: missing generics for struct `W` `` ([snippets/s08_impl_missing_generics.rs](snippets/s08_impl_missing_generics.rs)).
 - `make_where_clause` adds `T: Debug` bounds, the same strategy `#[derive(Debug)]` uses. Bounds on every type parameter are a heuristic: they are too strict for parameters used only in `PhantomData`.
 - `{{` and `}}` inside the generated `format!` string are ordinary format escapes; `quote!` passes the string literal through untouched.
 
@@ -1051,6 +1142,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-08-macros --example s08_describe`
+
 For `Wrapper<T>` the derive roughly expands to the impl below; a hand-written copy returns the same string:
 
 ```rust
@@ -1063,7 +1156,9 @@ impl<T> Wrapper<T> where T: ::std::fmt::Debug {
 }
 ```
 
-The errors users see: deriving on an enum gives `error: Describe can only be derived for structs` pointing at `Describe` in the derive list (because of `Span::call_site()`), and `#[describe(hide)]` gives `` error: expected `skip` or `rename = "..."` `` pointing at `hide`.
+▶ Run: `cargo run -p advanced-08-macros --example s08_describe_expanded_by_hand` (with the struct and a `main`)
+
+The errors users see: deriving on an enum gives `error: Describe can only be derived for structs` pointing at `Describe` in the derive list (because of `Span::call_site()`), and `#[describe(hide)]` gives `` error: expected `skip` or `rename = "..."` `` pointing at `hide`. Both are `compile_fail` doctests in [src/compile_fail.rs](src/compile_fail.rs).
 
 **Quiz:** `FieldNames` is a derive that registers no helper attributes. What happens here?
 
@@ -1082,6 +1177,8 @@ struct S { #[describe(skip)] a: i32 }
 **C.** `` error: cannot find attribute `describe` in this scope ``
 
 Right. Helper attributes are only in scope when some derive on that item registers them. The compiler adds a note: `` `describe` is an attribute that can be used by the derive macro `Describe`, you might be missing a `derive` attribute ``.
+
+▶ Must fail to compile: the "helper attribute without the derive" doctest in [src/compile_fail.rs](src/compile_fail.rs) (`cargo test -p advanced-08-macros --doc`)
 
 </details>
 
@@ -1104,6 +1201,8 @@ fn main() { let _ = W { inner: NoDebug }.describe(); }
 
 Right. The generated impl is valid for every `T: Debug`, so the derive itself compiles. Calling the method on `W<NoDebug>` finds an impl whose bounds are unmet, and the error points at the call with a note on the bound. This is why derives put bounds on the impl rather than relying on the fields compiling.
 
+▶ Must fail to compile: the "where clause fails at the call" doctest in [src/compile_fail.rs](src/compile_fail.rs) (`cargo test -p advanced-08-macros --doc`)
+
 </details>
 
 ### Choosing the tool
@@ -1123,7 +1222,9 @@ Right. The generated impl is valid for every `T: Debug`, so the derive itself co
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground (or a scratch proc-macro crate for the last one) before opening the solution.
+Ordered from warm-up to harder.
+
+Work in [`src/exercises.rs`](src/exercises.rs). Exercises 1 to 3 are `macro_rules!` macros exported at the crate root (`advanced_08_macros::max!` and so on); their stubs expand to `todo!()` or `compile_error!`. Exercise 4 is the logic of a derive macro as a plain function on `syn` types, so it can be unit tested. Check your work with `cargo test -p advanced-08-macros` (tests in [`tests/exercises.rs`](tests/exercises.rs)); exercise 3 and the "`max!()` must not compile" requirement are doctests on the macros in `src/exercises.rs`, which `cargo test -p advanced-08-macros --doc` runs on their own. The reference solutions are in [`src/solutions.rs`](src/solutions.rs); `cargo test -p advanced-08-macros --features solutions` runs the same tests against them.
 
 ### 1. A variadic max! [Level 1]
 
@@ -1140,27 +1241,20 @@ Two rules: a single expression, and a head followed by `$($rest:expr),+` that re
 <summary>Show solution</summary>
 
 ```rust
+#[macro_export]
 macro_rules! max {
     ($x:expr $(,)?) => { $x };
     ($x:expr, $($rest:expr),+ $(,)?) => {{
         let a = $x;
-        let b = max!($($rest),+);
+        let b = $crate::max!($($rest),+);
         if a >= b { a } else { b }
     }};
 }
-fn main() {
-    assert_eq!(max!(3), 3);
-    assert_eq!(max!(1, 5, 2), 5);
-    assert_eq!(max!(1.5, -2.0,), 1.5);
-    // Each argument is evaluated exactly once.
-    let mut calls = 0;
-    let mut next = |v: i32| { calls += 1; v };
-    assert_eq!(max!(next(4), next(9), next(7)), 9);
-    assert_eq!(calls, 3);
-}
 ```
 
-The `let` bindings evaluate each argument once, and their hygiene keeps `a` and `b` from clashing across recursion levels or with the caller's names. `max!()` matches no rule and fails with `unexpected end of macro invocation`. Using `>=` needs only `PartialOrd`, so floats work.
+▶ Tested as `max!` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-08-macros --features solutions ex1`
+
+The `let` bindings evaluate each argument once, and their hygiene keeps `a` and `b` from clashing across recursion levels or with the caller's names. `max!()` matches no rule and fails with `unexpected end of macro invocation`. Using `>=` needs only `PartialOrd`, so floats work. The recursive call is written `$crate::max!` because the macro is exported: it then works even where the caller has not imported `max`.
 
 </details>
 
@@ -1179,31 +1273,22 @@ Add internal rules: `(@unit $_t:tt)` that expands to `()`, and `(@count ...)` th
 <summary>Show solution</summary>
 
 ```rust
-use std::collections::HashMap;
+#[macro_export]
 macro_rules! hashmap {
     (@unit $_t:tt) => { () };
-    (@count $($k:expr),*) => { <[()]>::len(&[$(hashmap!(@unit $k)),*]) };
+    (@count $($k:expr),*) => { <[()]>::len(&[$($crate::hashmap!(@unit $k)),*]) };
     ($($k:expr => $v:expr),* $(,)?) => {{
         #[allow(unused_mut)]
-        let mut map = HashMap::with_capacity(hashmap!(@count $($k),*));
+        let mut map = ::std::collections::HashMap::with_capacity($crate::hashmap!(@count $($k),*));
         $( map.insert($k, $v); )*
         map
     }};
 }
-fn main() {
-    let m = hashmap! { "a" => 1, "b" => 2, "c" => 3, };
-    assert_eq!(m.len(), 3);
-    assert!(m.capacity() >= 3);
-    let empty: HashMap<u8, u8> = hashmap! {};
-    assert!(empty.is_empty());
-    // The macro's `map` is hygienic: the caller's own `map` is untouched.
-    let map = 10;
-    let m2 = hashmap! { "k" => map };
-    assert_eq!(m2["k"], 10);
-}
 ```
 
-The count is a constant expression built from the keys, so there is no recursion and no limit on entries. `#[allow(unused_mut)]` silences the warning for the empty case. In real library code, write `::std::collections::HashMap` so the macro does not depend on the caller's imports.
+▶ Tested as `hashmap!` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-08-macros --features solutions ex2`
+
+The count is a constant expression built from the keys, so there is no recursion and no limit on entries. `#[allow(unused_mut)]` silences the warning for the empty case. Because the macro is exported, it writes `::std::collections::HashMap` and `$crate::hashmap!`, so it does not depend on the caller's imports. A doctest on the macro builds a 135-entry map, past the default recursion limit of 128 that a recursive count would hit.
 
 </details>
 
@@ -1222,6 +1307,7 @@ A plain repetition cannot emit a getter only when a bare keyword like `get` is p
 <summary>Show solution</summary>
 
 ```rust
+#[macro_export]
 macro_rules! struct_with_getters {
     // Done: emit the struct and the impl from the two accumulators.
     (@munch $(#[$m:meta])* $name:ident [$($fields:tt)*] [$($getters:tt)*]) => {
@@ -1232,7 +1318,7 @@ macro_rules! struct_with_getters {
     // `get field: Type`: add the field and a getter.
     (@munch $(#[$m:meta])* $name:ident [$($fields:tt)*] [$($getters:tt)*]
         get $f:ident : $t:ty $(, $($rest:tt)*)?) => {
-        struct_with_getters!(@munch $(#[$m])* $name
+        $crate::struct_with_getters!(@munch $(#[$m])* $name
             [$($fields)* $f: $t,]
             [$($getters)* pub fn $f(&self) -> &$t { &self.$f }]
             $($($rest)*)?);
@@ -1240,38 +1326,27 @@ macro_rules! struct_with_getters {
     // `field: Type`: add the field only.
     (@munch $(#[$m:meta])* $name:ident [$($fields:tt)*] [$($getters:tt)*]
         $f:ident : $t:ty $(, $($rest:tt)*)?) => {
-        struct_with_getters!(@munch $(#[$m])* $name
+        $crate::struct_with_getters!(@munch $(#[$m])* $name
             [$($fields)* $f: $t,]
             [$($getters)*]
             $($($rest)*)?);
     };
     // Entry point.
     ($(#[$m:meta])* $name:ident { $($body:tt)* }) => {
-        struct_with_getters!(@munch $(#[$m])* $name [] [] $($body)*);
+        $crate::struct_with_getters!(@munch $(#[$m])* $name [] [] $($body)*);
     };
-}
-
-struct_with_getters! {
-    #[derive(Debug, Clone)]
-    Point { get x: i32, get y: i32, cache: Vec<u8>, get: bool }
-}
-
-fn main() {
-    let p = Point { x: 3, y: 4, cache: vec![], get: true };
-    assert_eq!(*p.x() + *p.y(), 7);
-    assert!(p.cache.is_empty() && p.get);
-    let q = p.clone();
-    println!("{q:?}");
 }
 ```
 
-Each step moves one field from the input into the accumulators, so the choice between "getter" and "no getter" is made per field by rule selection rather than by a repetition. The `$(, $($rest:tt)*)?` tail accepts a trailing comma, and `ty` may be followed by `,`, so the follow-set rules are satisfied.
+▶ Tested by the doctests on `struct_with_getters!` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-08-macros --features solutions --doc`
+
+The doctests use it like this: `struct_with_getters! { #[derive(Debug, Clone)] Point { get x: i32, get y: i32, cache: Vec<u8>, get: bool } }`, then call `p.x()` and `p.y()`, and check that `p.cache()` does not compile. Each step moves one field from the input into the accumulators, so the choice between "getter" and "no getter" is made per field by rule selection rather than by a repetition. The `$(, $($rest:tt)*)?` tail accepts a trailing comma, and `ty` may be followed by `,`, so the follow-set rules are satisfied.
 
 </details>
 
 ### 4. derive(FieldNames) with generics [Level 4]
 
-In a proc-macro crate, write `#[derive(FieldNames)]` that adds `pub fn field_names() -> &'static [&'static str]`. Named fields give their names, tuple fields give `"0"`, `"1"` and so on, unit structs give an empty slice, and enums get a spanned error. It must work for `struct Tagged<'a, T: Clone> where T: Default { .. }`.
+Write the logic of `#[derive(FieldNames)]`, which adds `pub fn field_names() -> &'static [&'static str]`. In `src/exercises.rs` it is `field_names_impl(input: syn::DeriveInput) -> syn::Result<proc_macro2::TokenStream>`: the tests parse structs with `syn::parse_quote!` and compare the tokens you return with the expected impl. Named fields give their names, tuple fields give `"0"`, `"1"` and so on, unit structs give an empty slice, and enums (and unions) get an error spanned on the type's name, `FieldNames only supports structs`. It must work for `struct Tagged<'a, T: Clone> where T: Default { .. }`.
 
 <details>
 <summary>Hint</summary>
@@ -1287,32 +1362,50 @@ Match on `input.data` and then on `Fields::Named`, `Fields::Unnamed` and `Fields
 #[proc_macro_derive(FieldNames)]
 pub fn derive_field_names(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
+    match field_names_impl(input) {
+        Ok(ts) => ts.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+fn field_names_impl(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let names: Vec<String> = match &input.data {
         Data::Struct(s) => match &s.fields {
-            Fields::Named(f) => f.named.iter().map(|f| f.ident.as_ref().unwrap().to_string()).collect(),
+            Fields::Named(f) => f
+                .named
+                .iter()
+                .map(|f| f.ident.as_ref().unwrap().to_string())
+                .collect(),
             Fields::Unnamed(f) => (0..f.unnamed.len()).map(|i| i.to_string()).collect(),
             Fields::Unit => Vec::new(),
         },
         _ => {
-            return syn::Error::new_spanned(&input.ident, "FieldNames only supports structs")
-                .to_compile_error()
-                .into();
+            return Err(syn::Error::new_spanned(
+                &input.ident,
+                "FieldNames only supports structs",
+            ));
         }
     };
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    quote! {
+    Ok(quote! {
         impl #impl_generics #name #ty_generics #where_clause {
             pub fn field_names() -> &'static [&'static str] {
                 &[#(#names),*]
             }
         }
-    }
-    .into()
+    })
 }
 ```
 
+▶ The entry point is in [derive/src/lib.rs](derive/src/lib.rs); `field_names_impl` is the same in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-08-macros --features solutions ex4`
+
+The real derive in use:
+
 ```rust
+use advanced_08_macros_derive::FieldNames;
+use std::marker::PhantomData;
+
 #[derive(FieldNames)]
 #[allow(dead_code)]
 struct User {
@@ -1332,14 +1425,21 @@ struct Tagged<'a, T: Clone> where T: Default {
 #[allow(dead_code)]
 struct Pair(i32, i32);
 
+#[derive(FieldNames)]
+struct Unit;
+
 fn main() {
     assert_eq!(User::field_names(), &["id", "name"]);
     assert_eq!(Tagged::<'static, u8>::field_names(), &["label", "value", "_p"]);
     assert_eq!(Pair::field_names(), &["0", "1"]);
+    assert!(Unit::field_names().is_empty());
+    println!("{:?}", Tagged::<'static, u8>::field_names());
 }
 ```
 
-`split_for_impl` reproduces `impl<'a, T: Clone> Tagged<'a, T> where T: Default` exactly, and a `&[".."]` of string literals is promoted to a `'static` slice, so the function needs no allocation.
+▶ Run: `cargo run -p advanced-08-macros --example ex4_field_names_usage`
+
+`split_for_impl` reproduces `impl<'a, T: Clone> Tagged<'a, T> where T: Default` exactly, and a `&[".."]` of string literals is promoted to a `'static` slice, so the function needs no allocation. The enum error is checked by the last doctest in [src/compile_fail.rs](src/compile_fail.rs).
 
 </details>
 
@@ -1382,6 +1482,8 @@ fn main() {}
 **B.** No: `` `$t:ty` is followed by `+`, which is not allowed for `ty` fragments ``
 
 Right. Follow-set rules are enforced when the macro is defined, and the note lists what may follow a `ty`: `{`, `[`, `=>`, `,`, `>`, `=`, `:`, `;`, `|`, `as` or `where`.
+
+▶ Must fail to compile: [snippets/quiz_s10_ty_followed_by_plus.rs](snippets/quiz_s10_ty_followed_by_plus.rs)
 
 </details>
 

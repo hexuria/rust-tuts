@@ -2,7 +2,16 @@
 
 # Control flow, properly
 
-In Rust, `if`, `match`, `loop` and blocks are expressions with types, conditions must be real `bool`s, and how you write a `for` loop decides whether you move, borrow or mutate the collection. This page works through all of it, with compile-checked snippets you can paste into the [Rust Playground](https://play.rust-lang.org/) (edition 2021).
+In Rust, `if`, `match`, `loop` and blocks are expressions with types, conditions must be real `bool`s, and how you write a `for` loop decides whether you move, borrow or mutate the collection. This page works through all of it. Every code block is checked against rustc 1.97 (edition 2024): blocks that run are examples in this crate, blocks that must fail are snippets that produce exactly the error stated. You can also paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+
+## How to use this lesson
+
+This lesson is the Cargo package `basics-04-control-flow`:
+
+- `examples/`: every runnable block, named by section (`s02_while_collatz.rs`). Run one with `cargo run -p basics-04-control-flow --example <name>`; the `▶ Run` line under each block gives the exact command.
+- `snippets/`: blocks that must fail to compile (or must warn), each with the expected error in its first lines. Try one from this directory with `rustc --edition 2024 --crate-type lib snippets/<name>.rs`.
+- `src/exercises.rs`: the graded exercises at the end. Check your work with `cargo test -p basics-04-control-flow`; the reference solutions are in `src/solutions.rs` (`cargo test -p basics-04-control-flow --features solutions`).
+- `cargo xtask check course/01-basics/04-control-flow` (from the repo root) verifies all of the above.
 
 **Sections:** [1 · if / else](#s1) · [2 · loop & while](#s2) · [3 · for & ranges](#s3) · [4 · Iterating collections](#s4) · [5 · Loop labels](#s5) · [6 · if let, let-else, return](#s6) · [7 · match](#s7) · [Exercises](#ex) · [Cheat sheet](#recap)
 
@@ -30,9 +39,11 @@ let parity = if n % 2 == 0 { "even" } else { "odd" };
 println!("{n} is {parity}");   // 7 is odd
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s01_if_is_an_expression` (adds a line that calls `classify`)
+
 ### Type agreement
 
-When an `if` is used as a value, every branch must produce the same type. The compiler does not find a "common supertype"; it unifies the branch types, and if they differ you get `` error[E0308]: `if` and `else` have incompatible types ``. An `if` with no `else` has type `()`, so it can't produce a value: `let x: i32 = if c { 1 };` is `` error[E0317]: `if` may be missing an `else` clause ``.
+When an `if` is used as a value, every branch must produce the same type. The compiler does not find a "common supertype"; it unifies the branch types, and if they differ you get `` error[E0308]: `if` and `else` have incompatible types ``. An `if` with no `else` has type `()`, so it can't produce a value: `let x: i32 = if c { 1 };` is `` error[E0317]: `if` may be missing an `else` clause `` (see the quiz below).
 
 One escape hatch: expressions that never finish, such as `panic!()`, `return`, `break` and `continue`, have the *never type* `!`, which coerces to any type. So a diverging branch never breaks type agreement.
 
@@ -43,6 +54,10 @@ let x: u32 = if n > 0 { n as u32 } else { panic!("negative") };  // ok: ! coerce
 // error[E0308]: `if` and `else` have incompatible types
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s01_diverging_branch`
+
+▶ The commented-out line must fail with E0308: [snippets/s01_if_else_incompatible_types.rs](snippets/s01_if_else_incompatible_types.rs)
+
 ### No truthiness
 
 The condition must have type `bool`. There is no implicit conversion from integers, pointers, `Option`, empty strings or empty collections. Say what you mean instead.
@@ -50,15 +65,19 @@ The condition must have type `bool`. There is no implicit conversion from intege
 ```rust
 let n = 3;
 // if n { ... }        // error[E0308]: mismatched types: expected `bool`, found integer
-if n != 0 { /* ... */ }
+if n != 0 { println!("n is non-zero"); }
 
 let v: Vec<i32> = Vec::new();
-if !v.is_empty() { /* ... */ }
+if !v.is_empty() { println!("v has items"); }
 let opt: Option<i32> = None;
-if opt.is_some() { /* ... */ }    // or better: if let Some(x) = opt (section 6)
+if opt.is_some() { println!("opt is Some"); }    // or better: if let Some(x) = opt (section 6)
 ```
 
-> A nice side effect: the classic C bug `if (x = 3)` can't happen. In Rust `if n = 3 { }` is an assignment expression of type `()`, so it fails with E0308 (expected `bool`, found `()`).
+▶ Run: `cargo run -p basics-04-control-flow --example s01_no_truthiness`
+
+▶ The commented-out line must fail with E0308: [snippets/s01_integer_is_not_bool.rs](snippets/s01_integer_is_not_bool.rs)
+
+> A nice side effect: the classic C bug `if (x = 3)` can't happen. In Rust `if n = 3 { }` is an assignment expression of type `()`, so it fails with E0308 (expected `bool`, found `()`), and rustc asks whether you meant `==` ([snippets/s01_assignment_in_condition.rs](snippets/s01_assignment_in_condition.rs)).
 
 **Quiz:** What happens when you compile this?
 
@@ -66,6 +85,8 @@ if opt.is_some() { /* ... */ }    // or better: if let Some(x) = opt (section 6)
 let n = 3;
 let x: i32 = if n > 2 { 1 };
 ```
+
+▶ Must fail with E0317: [snippets/s01_quiz_if_missing_else.rs](snippets/s01_quiz_if_missing_else.rs)
 
 - **A.** Compiles; `x` is 1
 - **B.** Error E0317: `if` may be missing an `else` clause
@@ -91,15 +112,15 @@ Right. Without an `else`, the false path produces `()`, which can't be an `i32`.
 
 **C.** `let d = if b != 0 { a / b } else { return None };` (inside a fn returning `Option`)
 
-Right. `return None` has type `!`, which coerces to whatever the other branch produces. The first option mixes `&str` and `String` (E0308), and the second uses a `usize` as a condition (E0308).
+Right. `return None` has type `!`, which coerces to whatever the other branch produces. The first option mixes `&str` and `String` (E0308, "`if` and `else` have incompatible types", [snippets/s01_quiz_str_vs_string_branches.rs](snippets/s01_quiz_str_vs_string_branches.rs)), and the second uses a `usize` as a condition (E0308, [snippets/s01_quiz_usize_condition.rs](snippets/s01_quiz_usize_condition.rs)).
 
 </details>
 
 ### Pitfalls
 
-- A stray semicolon in a branch turns its value into `()`: `if c { 1; } else { 2 }` is a type mismatch.
+- A stray semicolon in a branch turns its value into `()`: `if c { 1; } else { 2 }` is a type mismatch ([snippets/s01_stray_semicolon_in_branch.rs](snippets/s01_stray_semicolon_in_branch.rs)).
 - Long `else if` chains that test the same value are usually clearer as a `match` (section 7), which also checks exhaustiveness.
-- When `if` is used as a statement (value discarded), the branches must be `()`. That's why a lone `if c { 5 }` as a statement errors with "expected `()`, found integer".
+- When `if` is used as a statement (value discarded), the branches must be `()`. That's why a lone `if c { 5 }` as a statement errors with "expected `()`, found integer" ([snippets/s01_if_statement_with_value.rs](snippets/s01_if_statement_with_value.rs)).
 
 <a id="s2"></a>
 
@@ -118,6 +139,8 @@ let found = loop {
 println!("found {found}");   // found 8
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s02_loop_break_value`
+
 `while cond { ... }` checks a `bool` condition before each iteration. It always has type `()`: the loop can end because the condition became false, and there would be no value in that case. So `break value` inside `while` (or `for`) is rejected.
 
 ```rust
@@ -134,7 +157,11 @@ println!("steps {steps}");   // steps 111
 // error[E0571]: `break` with value from a `while` loop
 ```
 
-> Prefer `loop` over `while true`. Besides reading better, `rustc` knows `loop` diverges unless broken, which matters for initialisation analysis and the loop's type. `while true` even triggers a lint: "denote infinite loops with `loop { ... }`".
+▶ Run: `cargo run -p basics-04-control-flow --example s02_while_collatz`
+
+▶ The commented-out line must fail with E0571: [snippets/s02_break_value_from_while.rs](snippets/s02_break_value_from_while.rs)
+
+> Prefer `loop` over `while true`. Besides reading better, `rustc` knows `loop` diverges unless broken, which matters for initialisation analysis and the loop's type. `while true` even triggers a lint: "denote infinite loops with `loop { ... }`" ([snippets/s02_while_true_lint.rs](snippets/s02_while_true_lint.rs)).
 
 **Quiz:** What is printed?
 
@@ -147,6 +174,8 @@ let v = loop {
 println!("{v}");
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s02_quiz_loop_value`
+
 - **A.** 26
 - **B.** 80
 - **C.** Compile error: `break` can't carry a value
@@ -156,7 +185,7 @@ println!("{v}");
 
 **A.** 26
 
-Right. `i` goes 3, 9, 27; 27 > 20, so the loop evaluates to 27 − 1 = 26, and that becomes the value of `v`.
+Right. `i` goes 3, 9, 27; 27 > 20, so the loop evaluates to 27 - 1 = 26, and that becomes the value of `v`.
 
 </details>
 
@@ -171,13 +200,13 @@ Right. `i` goes 3, 9, 27; 27 > 20, so the loop evaluates to 27 − 1 = 26, and t
 
 **C.** `let r = loop { break 5; };`
 
-Right. Only `loop` may break with a value. `for` and `while` can finish without a `break`, so they are always `()`; the other two are E0571 ("`break` with value from a `for`/`while` loop"), even `while true`.
+Right. Only `loop` may break with a value. `for` and `while` can finish without a `break`, so they are always `()`; the other two are E0571 ("`break` with value from a `for`/`while` loop"), even `while true` ([snippets/s02_quiz_break_value_from_for.rs](snippets/s02_quiz_break_value_from_for.rs), [snippets/s02_quiz_break_value_from_while_true.rs](snippets/s02_quiz_break_value_from_while_true.rs)).
 
 </details>
 
 ### Pitfalls
 
-- `break;` with no value in a `loop` whose other breaks carry values is a type mismatch (it means `break ()`).
+- `break;` with no value in a `loop` whose other breaks carry values is a type mismatch (it means `break ()`): [snippets/s02_bare_break_in_valued_loop.rs](snippets/s02_bare_break_in_valued_loop.rs).
 - A `while` loop over indices (`while i < v.len()`) is legal but usually worse than `for`: you pay a bounds check on every `v[i]` and risk off-by-one errors.
 
 <a id="s3"></a>
@@ -195,19 +224,28 @@ Right. Only `loop` may break with a value. `for` and `while` can finish without 
 | `5..1` | `Range` | nothing (empty, not backwards) |
 | `'a'..='e'` | `RangeInclusive<char>` | a b c d e |
 
+▶ Run: `cargo run -p basics-04-control-flow --example s03_range_table` prints every row of this table.
+
 ```rust
 for i in (0..=10).step_by(5) { print!("{i} "); }        // 0 5 10
+println!();
 for i in (0..11).rev().step_by(3) { print!("{i} "); }   // 10 7 4 1
+println!();
 for i in (0..11).step_by(3).rev() { print!("{i} "); }   // 9 6 3 0
+println!();
 for c in 'a'..='e' { print!("{c}"); }                    // abcde
+println!();
 
 let len = 3usize;
 for i in (0..len).rev() { print!("{i} "); }             // 2 1 0, no usize underflow
+println!();
 ```
 
-Order matters with `rev` and `step_by`: `rev().step_by(3)` starts from the last element and steps down; `step_by(3).rev()` first picks every third element from the front, then walks those backwards. Note also that `step_by(0)` panics.
+▶ Run: `cargo run -p basics-04-control-flow --example s03_ranges`
 
-> Method calls bind tighter than `..`, so `0..10.step_by(3)` parses as `0..(10.step_by(3))` and fails with `` error[E0689]: can't call method `step_by` on type `{integer}` ``. Wrap the range in parentheses: `(0..10).step_by(3)`.
+Order matters with `rev` and `step_by`: `rev().step_by(3)` starts from the last element and steps down; `step_by(3).rev()` first picks every third element from the front, then walks those backwards. Note also that `step_by(0)` panics (`cargo run -p basics-04-control-flow --example s03_step_by_zero_panics`).
+
+> Method calls bind tighter than `..`, so `0..10.step_by(3)` parses as `0..(10.step_by(3))` and fails with `` error[E0689]: can't call method `step_by` on type `{integer}` ``. Wrap the range in parentheses: `(0..10).step_by(3)` ([snippets/s03_method_binds_tighter_than_range.rs](snippets/s03_method_binds_tighter_than_range.rs)).
 
 **Quiz:** What does `for i in (1..=9).rev().step_by(4) { print!("{i} "); }` print?
 
@@ -220,7 +258,7 @@ Order matters with `rev` and `step_by`: `rev().step_by(3)` starts from the last 
 
 **B.** 9 5 1
 
-Right. `(1..=9).rev()` yields 9, 8, …, 1, and `step_by(4)` takes the first element and every fourth after it: 9, 5, 1.
+Right. `(1..=9).rev()` yields 9, 8, ..., 1, and `step_by(4)` takes the first element and every fourth after it: 9, 5, 1. The `s03_range_table` example prints it.
 
 </details>
 
@@ -235,15 +273,15 @@ Right. `(1..=9).rev()` yields 9, 8, …, 1, and `step_by(4)` takes the first ele
 
 **B.** 0
 
-Right. A range with `start >= end` is simply empty. To count down, write `(0..10).rev()` (or `(1..=10).rev()` for 10 down to 1).
+Right. A range with `start >= end` is simply empty. To count down, write `(0..10).rev()` (or `(1..=10).rev()` for 10 down to 1). The `s03_range_table` example counts the iterations of `10..0`.
 
 </details>
 
 ### Pitfalls
 
 - Off-by-one: `1..n` stops at `n - 1`. Use `1..=n` when the end belongs in the loop.
-- `.rev()` needs a double-ended iterator, and `step_by(k).rev()` additionally needs an exact length. `(1..=10).step_by(3).rev()` on `i32` fails (E0277, `RangeInclusive<i32>: ExactSizeIterator` not satisfied); `(1..11).step_by(3).rev()` works.
-- Counting down with `usize` using `while i >= 0` is always true and `i -= 1` at zero panics in debug builds. `(0..n).rev()` avoids both.
+- `.rev()` needs a double-ended iterator, and `step_by(k).rev()` additionally needs an exact length. `(1..=10).step_by(3).rev()` on `i32` fails (E0277, `RangeInclusive<i32>: ExactSizeIterator` not satisfied, [snippets/s03_step_by_rev_needs_exact_size.rs](snippets/s03_step_by_rev_needs_exact_size.rs)); `(1..11).step_by(3).rev()` works.
+- Counting down with `usize` using `while i >= 0` is always true (rustc warns: "comparison is useless due to type limits") and `i -= 1` at zero panics in debug builds. `(0..n).rev()` avoids both.
 
 <a id="s4"></a>
 
@@ -267,13 +305,17 @@ for x in &mut nums { *x *= 10; }               // x: &mut i32, deref to write
 for x in nums.iter_mut() { *x += 1; }          // same thing, spelled out
 println!("{nums:?}");                          // [11, 21, 31]
 
-for s in names { let owned: String = s; /* ... */ } // consumes names
+for s in names { let owned: String = s; println!("{owned}"); } // consumes names
 // println!("{}", names.len());  // error[E0382]: borrow of moved value: `names`
 ```
 
-### Arrays and the 2021 edition
+▶ Run: `cargo run -p basics-04-control-flow --example s04_iterate_by_ref_mut_value`
 
-Arrays implement `IntoIterator` by value since Rust 1.53, and in edition 2021 `arr.into_iter()` also yields values (in 2015/2018, the method-call form yielded references for backward compatibility). Because `[i32; 3]` is `Copy`, iterating it by value copies it and the original stays usable.
+▶ The commented-out line must fail with E0382: [snippets/s04_for_loop_moves_vec.rs](snippets/s04_for_loop_moves_vec.rs)
+
+### Arrays iterate by value
+
+Arrays implement `IntoIterator` by value since Rust 1.53, and since edition 2021 (so also in 2024, which this course uses) `arr.into_iter()` yields values too (in 2015/2018, the method-call form yielded references for backward compatibility). Because `[i32; 3]` is `Copy`, iterating it by value copies it and the original stays usable.
 
 ```rust
 let arr = [1, 2, 3];
@@ -281,6 +323,8 @@ for x in arr { let y: i32 = x; }           // by value (array is Copy, so arr su
 for x in arr.iter() { let y: &i32 = x; }   // by reference
 for &x in &arr { let y: i32 = x; }         // pattern &x copies the i32 out of the &i32
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s04_arrays_by_value` (prints each `y`, and adds the `arr.into_iter()` form)
 
 ### `enumerate` and `zip`
 
@@ -295,9 +339,12 @@ let prices = [3, 1, 2, 9];
 for (f, p) in fruits.iter().zip(prices.iter()) { print!("{f}=${p} "); }
 // apple=$3 fig=$1 kiwi=$2      (the 9 is ignored)
 
+let mut nums = vec![11, 21, 31];   // as left by the previous block
 for (i, x) in nums.iter_mut().enumerate() { *x += i as i32; }
 // [11, 21, 31] becomes [11, 22, 33]
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s04_enumerate_zip`
 
 **Quiz:** Why doesn't this compile?
 
@@ -305,6 +352,8 @@ for (i, x) in nums.iter_mut().enumerate() { *x += i as i32; }
 let mut v = vec![1, 2, 3];
 for x in &mut v { x *= 2; }
 ```
+
+▶ Must fail with E0368: [snippets/s04_quiz_compound_assign_needs_deref.rs](snippets/s04_quiz_compound_assign_needs_deref.rs)
 
 - **A.** `v` must be iterated with `.iter_mut()`, not `&mut v`
 - **B.** `x` is a `&mut i32`; you must write `*x *= 2`
@@ -327,6 +376,8 @@ for x in &v {
     if *x == 2 { v.push(4); }
 }
 ```
+
+▶ Must fail with E0502: [snippets/s04_quiz_push_while_iterating.rs](snippets/s04_quiz_push_while_iterating.rs)
 
 - **A.** Runs and prints nothing; `v` ends as `[1, 2, 3, 4]`
 - **B.** Infinite loop, since the vector keeps growing
@@ -372,8 +423,11 @@ println!("{hit:?}");                   // Some((1, 1))
         print!("{v} ");
     }
 }
+println!();
 // 1 7
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s05_labels`
 
 A labelled `loop` can also break with a value from an inner loop, and since Rust 1.65 any labelled *block* can be exited early with a value. This is a clean replacement for "search with a flag variable".
 
@@ -392,7 +446,10 @@ let size = 'blk: {
     if a > 3 { break 'blk "big"; }
     "small"
 };                                                 // "big"
+println!("{size}");
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s05_labelled_break_value`
 
 **Quiz:** What is `count` at the end?
 
@@ -405,7 +462,10 @@ let mut count = 0;
         count += 1;
     }
 }
+println!("{count}");
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s05_quiz_label_count`
 
 - **A.** 6
 - **B.** 4
@@ -423,7 +483,7 @@ Right. For i = 0 and i = 1, j = 0 and j = 1 each add one (4 total), then j = 2 j
 ### Pitfalls
 
 - Labels need the leading apostrophe and a colon: `'outer: for ...`. Writing `break outer` (no apostrophe) is parsed as breaking with the value of a variable named `outer`.
-- A labelled block can only be left by naming its label: an unlabelled `break` directly inside it is E0695, and `continue 'blk` is E0696 (`continue` only targets loops).
+- A labelled block can only be left by naming its label: an unlabelled `break` directly inside it is E0695 ([snippets/s05_unlabelled_break_in_block.rs](snippets/s05_unlabelled_break_in_block.rs)), and `continue 'blk` is E0696 ([snippets/s05_continue_to_block.rs](snippets/s05_continue_to_block.rs)); `continue` only targets loops.
 - Deeply nested labelled loops are often a sign the inner part wants to be a function with an early `return`.
 
 <a id="s6"></a>
@@ -433,6 +493,8 @@ Right. For i = 0 and i = 1, j = 0 and j = 1 each add one (4 total), then j = 2 j
 `if let PATTERN = EXPR { ... } else { ... }` runs the block only when the pattern matches, binding its variables for that block. It's a `match` with one interesting arm and a catch-all, and like `if` it's an expression.
 
 ```rust
+enum Cmd { Move { dx: i32, dy: i32 }, Say(String), Quit }   // the enum from section 7
+
 let cfg: Option<u16> = Some(8080);
 if let Some(port) = cfg {
     println!("port {port}");     // port is only in scope here
@@ -445,6 +507,8 @@ if let Cmd::Say(msg) = &c {     // match on a reference: msg is &String, c isn't
     println!("says {msg}");
 }
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s06_if_let`
 
 ### `let`-`else` (Rust 1.65+)
 
@@ -463,6 +527,8 @@ fn parse_kv(line: &str) -> Option<(&str, i32)> {
 // parse_kv("a = 5") == Some(("a", 5)); parse_kv("nope") == None; parse_kv("b=x") == None
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s06_let_else` (adds a `main` that prints those three calls)
+
 ### `while let`
 
 `while let` loops as long as the pattern matches. The idiomatic use is draining something that returns `Option`:
@@ -472,14 +538,18 @@ let mut stack = vec![1, 2, 3];
 while let Some(top) = stack.pop() {
     print!("{top} ");               // 3 2 1
 }
+println!();
 
 let mut it = [10, 20, 30].into_iter();
 while let Some(x) = it.next() {
     if x == 20 { break; }
     print!("{x} ");                 // 10
 }
+println!();
 println!("rest {:?}", it.collect::<Vec<_>>()); // rest [30]: the iterator kept its place
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s06_while_let`
 
 ### Early return
 
@@ -501,6 +571,8 @@ for s in ["1", "x", "3"] {
 }                                          // sum == 4
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s06_early_return`
+
 > The `?` operator is sugar for exactly this pattern: on `Err`/`None` it does an early `return`. It's covered in the Errors deep dive.
 
 **Quiz:** What does the compiler say?
@@ -512,6 +584,8 @@ let Ok(n) = s.parse::<i32>() else {
 };
 println!("{n}");
 ```
+
+▶ Must fail with E0308: [snippets/s06_quiz_let_else_must_diverge.rs](snippets/s06_quiz_let_else_must_diverge.rs)
 
 - **A.** Nothing; it prints 42
 - **B.** E0308: `else` clause of `let...else` does not diverge
@@ -526,7 +600,7 @@ Right. If the `else` block could fall through, `n` would be uninitialised afterw
 
 </details>
 
-**Quiz:** In Rust 2021, what happens with `if let Some(x) = a && x > 0 { ... }`?
+**Quiz:** This course uses edition 2024, where `if let Some(x) = a && x > 0 { ... }` compiles. What happens if you compile it with `--edition 2021`?
 
 - **A.** Works: matches `Some` and checks `x > 0`
 - **B.** Error: let chains are only allowed in Rust 2024 or later
@@ -537,7 +611,7 @@ Right. If the `else` block could fall through, `n` would be uninitialised afterw
 
 **B.** Error: let chains are only allowed in Rust 2024 or later
 
-Right. Let chains were stabilised in Rust 1.88 for edition 2024 only. In 2021, nest an `if` inside the `if let`, use a `match` arm with a guard (`Some(x) if x > 0 =>`), or `if let Some(x) = a.filter(|&x| x > 0)`.
+Right. Let chains were stabilised in Rust 1.88 for edition 2024 only; rustc's message is exactly "let chains are only allowed in Rust 2024 or later". In 2021, nest an `if` inside the `if let`, use a `match` arm with a guard (`Some(x) if x > 0 =>`), or `if let Some(x) = a.filter(|&x| x > 0)`. The 2024 version runs as `cargo run -p basics-04-control-flow --example s06_quiz_let_chains_2024`.
 
 </details>
 
@@ -545,7 +619,7 @@ Right. Let chains were stabilised in Rust 1.88 for edition 2024 only. In 2021, n
 
 - `if let Some(x) = opt` on an owned `Option<String>` moves the `String` out of `opt`. Match on `&opt` (or `opt.as_ref()`) to borrow instead.
 - `if let` silently ignores the other cases. When there are several variants that each matter, `match` gives you exhaustiveness checking.
-- In `while let Some(x) = v.pop()` the loop ends at the first `None`; with an iterator over `Option`s (`Vec<Option<T>>`) that's easy to confuse with "stop at the first `None` element".
+- `while let Some(x) = v.pop()` ends when the vector is empty. On a `Vec<Option<T>>`, `pop()` returns `Option<Option<T>>` and `x` is itself an `Option<T>`, so a `None` *element* does not stop the loop (`cargo run -p basics-04-control-flow --example s06_while_let_vec_of_options`).
 
 <a id="s7"></a>
 
@@ -582,11 +656,14 @@ match age {
 }
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s07_match_patterns` (adds calls that print the `describe` and `grade` results)
+
 ### Matching enums with data
 
 ```rust
 enum Cmd { Move { dx: i32, dy: i32 }, Say(String), Quit }
 
+// cmd: Cmd
 match cmd {
     Cmd::Move { dx, dy } if dx == 0 && dy == 0 => println!("noop"),
     Cmd::Move { dx, dy } => println!("move {dx},{dy}"),
@@ -595,9 +672,11 @@ match cmd {
 }
 ```
 
+▶ Run: `cargo run -p basics-04-control-flow --example s07_match_enum` (the `match` is wrapped in `fn run(cmd: Cmd)` and called with each variant)
+
 - **Guards** (`if cond` after a pattern) are arbitrary boolean expressions. The compiler does *not* reason about them for exhaustiveness: an arm with a guard counts as covering nothing.
-- **Range patterns**: `a..=b` for integers and `char`; exclusive `a..b` patterns are stable since Rust 1.80. Bounds must be constants.
-- **`|` patterns**: every alternative must bind the same names with the same types. `(x, 0) | (0, y)` is E0408 ("variable `y` is not bound in all patterns"); `(x, 0) | (0, x)` is fine.
+- **Range patterns**: `a..=b` for integers and `char`; exclusive `a..b` patterns are stable since Rust 1.80. Bounds must be constants. (`cargo run -p basics-04-control-flow --example s07_exclusive_range_pattern`)
+- **`|` patterns**: every alternative must bind the same names with the same types. `(x, 0) | (0, y)` is E0408 ("variable `y` is not bound in all patterns", [snippets/s07_or_pattern_unbound_variable.rs](snippets/s07_or_pattern_unbound_variable.rs)); `(x, 0) | (0, x)` is fine (the `s07_exclusive_range_pattern` example uses it).
 - Arms are tried in order, so put specific arms before general ones. An arm that can never match triggers an `unreachable pattern` warning.
 
 **Quiz:** Does this compile?
@@ -610,6 +689,8 @@ match n {
 }
 ```
 
+▶ Must fail with E0004: [snippets/s07_quiz_guard_not_exhaustive.rs](snippets/s07_quiz_guard_not_exhaustive.rs)
+
 - **A.** Yes: a `u8` is either 0 or greater than 0
 - **B.** No: E0004, `1_u8..=u8::MAX` not covered
 - **C.** Yes, but it panics if no arm matches at run time
@@ -619,7 +700,7 @@ match n {
 
 **B.** No: E0004, `1_u8..=u8::MAX` not covered
 
-Right. Exhaustiveness checking ignores guards, so the second arm covers nothing as far as the compiler is concerned. Replace the guarded arm with `_` or with the pattern `1..=u8::MAX`.
+Right. Exhaustiveness checking ignores guards (rustc even notes "match arms with guards don't count towards exhaustivity"), so the second arm covers nothing as far as the compiler is concerned. Replace the guarded arm with `_` or with the pattern `1..=u8::MAX`.
 
 </details>
 
@@ -633,6 +714,8 @@ match x {
     _ => println!("d"),
 }
 ```
+
+▶ Run: `cargo run -p basics-04-control-flow --example s07_quiz_at_binding` (with `let x = 7;`)
 
 - **A.** c
 - **B.** b7
@@ -657,11 +740,11 @@ Right. 7 matches the second arm's `(6 | 7)` and `@` binds it to `n`. `match` run
 
 ## Graded exercises
 
-Each one compiles on stable Rust with edition 2021. Try it in the [Playground](https://play.rust-lang.org/) before opening the solution.
+Work in `src/exercises.rs`: each exercise is a function with a `todo!()` body and the task in its doc comment. Check your work with `cargo test -p basics-04-control-flow` (the tests are in `tests/exercises.rs`). The reference solutions are in `src/solutions.rs`; `cargo test -p basics-04-control-flow --features solutions` runs the same tests against them.
 
 ### 1 · Warm-up: `sign` two ways
 
-Write `fn sign(n: i32) -> i32` returning −1, 0 or 1, first as an `if`/`else if` expression without `return`, then as a `match` using a guard.
+Write `fn sign(n: i32) -> i32` returning -1, 0 or 1, first as an `if`/`else if` expression without `return`, then as a `match` using a guard (`sign_match` in `src/exercises.rs`).
 
 <details>
 <summary>Hint</summary>
@@ -674,11 +757,11 @@ The whole `if` chain is the function's tail expression. For the `match`, handle 
 <summary>Show solution</summary>
 
 ```rust
-fn sign(n: i32) -> i32 {
+pub fn sign(n: i32) -> i32 {
     if n > 0 { 1 } else if n < 0 { -1 } else { 0 }
 }
 
-fn sign_match(n: i32) -> i32 {
+pub fn sign_match(n: i32) -> i32 {
     match n {
         0 => 0,
         x if x > 0 => 1,
@@ -686,6 +769,8 @@ fn sign_match(n: i32) -> i32 {
     }
 }
 ```
+
+Also in [src/solutions.rs](src/solutions.rs) (rustfmt-formatted).
 
 </details>
 
@@ -704,7 +789,7 @@ Write `fn parse_scores(lines: &[&str]) -> Vec<(String, u32)>` for lines like `"a
 <summary>Show solution</summary>
 
 ```rust
-fn parse_scores(lines: &[&str]) -> Vec<(String, u32)> {
+pub fn parse_scores(lines: &[&str]) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     for line in lines {
         let Some((name, score)) = line.split_once(':') else {
@@ -718,6 +803,8 @@ fn parse_scores(lines: &[&str]) -> Vec<(String, u32)> {
     out
 }
 ```
+
+Also in [src/solutions.rs](src/solutions.rs) (rustfmt-formatted).
 
 </details>
 
@@ -736,7 +823,7 @@ Make the function body a labelled block: `'search: { for ... { for ... { break '
 <summary>Show solution</summary>
 
 ```rust
-fn two_sum(nums: &[i32], target: i32) -> Option<(usize, usize)> {
+pub fn two_sum(nums: &[i32], target: i32) -> Option<(usize, usize)> {
     'search: {
         for i in 0..nums.len() {
             for j in (i + 1)..nums.len() {
@@ -750,11 +837,13 @@ fn two_sum(nums: &[i32], target: i32) -> Option<(usize, usize)> {
 }
 ```
 
+Also in [src/solutions.rs](src/solutions.rs) (rustfmt-formatted).
+
 </details>
 
 ### 4 · Stretch: balanced brackets
 
-Write `fn balanced(s: &str) -> bool` that checks `()`, `[]` and `{}` nest correctly, ignoring other characters. Expected: `"(a[b]{c})"` → true; `"(]"`, `"(("`, `")("` → false. Use `match` with `|` patterns, `let`-`else` and early `return`.
+Write `fn balanced(s: &str) -> bool` that checks `()`, `[]` and `{}` nest correctly, ignoring other characters. Expected: `"(a[b]{c})"` is true; `"(]"`, `"(("`, `")("` are false. Use `match` with `|` patterns, `let`-`else` and early `return`.
 
 <details>
 <summary>Hint</summary>
@@ -767,7 +856,7 @@ Push openers onto a `Vec<char>`. On a closer, `let Some(open) = stack.pop() else
 <summary>Show solution</summary>
 
 ```rust
-fn balanced(s: &str) -> bool {
+pub fn balanced(s: &str) -> bool {
     let mut stack = Vec::new();
     for c in s.chars() {
         match c {
@@ -787,6 +876,8 @@ fn balanced(s: &str) -> bool {
     stack.is_empty()                     // leftover openers mean unbalanced
 }
 ```
+
+Also in [src/solutions.rs](src/solutions.rs) (rustfmt-formatted).
 
 </details>
 

@@ -4,6 +4,15 @@
 
 A command turns "do this" into a value you can store, queue, log, send to another thread, replay or reverse. The classic object-oriented shape (a command object holding a pointer to its receiver) runs straight into the borrow checker, and the fixes Rust pushes you towards turn out to be better designs: pass the receiver in at execute time, make commands plain data with an inverse, and use closures where you need one-shot work. This page builds an undo/redo history with coalescing, macro commands with rollback, and thread job queues and actors. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This directory is a Cargo package, `patterns-07-command`, in the course workspace.
+
+- Every runnable code block below is an example in [`examples/`](examples/). Run one with `cargo run -p patterns-07-command --example <name>`; the name is given under each block. Where the output is deterministic, the expected stdout is recorded at the bottom of the example file and checked.
+- Every block that is meant to fail to compile (or to warn) is in [`snippets/`](snippets/), with the error code it must produce in its first lines.
+- The exercises (section 9) are real code: stubs in [`src/exercises.rs`](src/exercises.rs), tests in [`tests/exercises.rs`](tests/exercises.rs), reference solutions in [`src/solutions.rs`](src/solutions.rs). Run `cargo test -p patterns-07-command` while you work, and `cargo test -p patterns-07-command --features solutions` to run the same tests against the reference solutions.
+- `cargo xtask check course/03-patterns/07-command` checks everything at once: it runs every example against its recorded output, checks every snippet's error code, and runs the tests against the solutions.
+
 **Sections:** [1 · The textbook shape](#s1) · [2 · Receiver at execute time](#s2) · [3 · Commands as enums](#s3) · [4 · Commands as closures](#s4) · [5 · Undo and redo](#s5) · [6 · Macros and transactions](#s6) · [7 · Across threads](#s7) · [8 · Choosing a shape](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -50,6 +59,8 @@ fn main() {
     println!("{}", doc.text);
 }
 ```
+
+▶ Must fail with E0499: [snippets/s01_command_holds_mut_receiver.rs](snippets/s01_command_holds_mut_receiver.rs)
 
 ```text
 error[E0499]: cannot borrow `doc` as mutable more than once at a time
@@ -116,6 +127,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s01_rc_refcell_receiver`
+
 It works, and sometimes it is the right call (GUI callbacks that must reach shared widgets are the usual case). But you have paid three prices: a reference count and a borrow flag on every access, a type that is no longer `Send` (so the commands can never go to another thread, see section 7), and aliasing bugs that used to be compile errors are now panics.
 
 **Quiz:** Same `Append` and `Document` as above. The UI keeps a read view of the document open while the queue runs. What happens?
@@ -156,6 +169,8 @@ fn main() {
     println!("{}", view.text);
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s01_quiz_refcell_panic` (panics on purpose)
 
 - **A.** It prints `hello world`
 - **B.** It fails to compile with E0502, since `view` borrows `doc`
@@ -257,6 +272,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s02_receiver_at_execute_time`
+
 ```text
 append "hello"         -> "hello"
 append " wörld"        -> "hello wörld"
@@ -311,6 +328,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s02_context_struct`
+
 A generic receiver also works: `trait Command<R> { fn execute(&mut self, r: &mut R); }` lets the same history type drive documents, canvases or game worlds.
 
 **Quiz:** You are writing an editor. Commands must be kept in an undo history for the whole session, and the renderer must read the document after every command. Which design compiles without runtime borrow checks?
@@ -359,6 +378,8 @@ fn main() {
     println!("{doc}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s02_quiz_take_makes_undo_idempotent`
 
 - **A.** `a abc abc`
 - **B.** `a abc abcbc`
@@ -468,6 +489,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s03_enum_commands`
+
 ```text
 "hello, rust"
 Delete { at: 5, text: " world" }
@@ -519,6 +542,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s03_quiz_out_of_order_inverse`
+
 - **A.** `a bat | a cat`
 - **B.** `a bat | a cbat`
 - **C.** `a bat | a cbt`
@@ -560,6 +585,8 @@ fn main() {
     println!("{:?}", e.inverse());
 }
 ```
+
+▶ Must fail with E0004: [snippets/s03_quiz_missing_inverse_arm.rs](snippets/s03_quiz_missing_inverse_arm.rs)
 
 - **A.** It compiles; calling `inverse` on a `Replace` panics
 - **B.** Compile error E0004: non-exhaustive patterns, `&Edit::Replace { .. }` not covered
@@ -626,6 +653,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s04_closure_commands`
+
 ```text
 8
 0
@@ -655,6 +684,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s04_fnonce_jobs`
+
 ```text
 ["quarterly report", "cleanup"], 0 jobs left
 ```
@@ -674,6 +705,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0507: [snippets/s04_fnmut_cannot_move_capture.rs](snippets/s04_fnmut_cannot_move_capture.rs)
+
 ```text
 error[E0507]: cannot move out of `msg`, a captured variable in an `FnMut` closure
 ...
@@ -692,6 +725,8 @@ fn main() {
     println!("{a} {b}");
 }
 ```
+
+▶ Must fail with E0382: [snippets/s04_quiz_fnonce_called_twice.rs](snippets/s04_quiz_fnonce_called_twice.rs)
 
 - **A.** Prints `done done`, because this closure captures nothing
 - **B.** Compile error E0382: use of moved value: `job`
@@ -721,6 +756,8 @@ fn main() {
     println!("{log:?}");
 }
 ```
+
+▶ Must fail with E0507: [snippets/s04_quiz_fnonce_behind_ref.rs](snippets/s04_quiz_fnonce_behind_ref.rs)
 
 - **A.** Prints `["a", "b"]`
 - **B.** Compile error E0507: cannot move out of `*job` which is behind a shared reference
@@ -761,6 +798,8 @@ fn main() {
     println!("n = {}, outer calls = {calls}", c.n);
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s04_quiz_move_copies_counter`
 
 - **A.** `n = 34, outer calls = 0`
 - **B.** `n = 34, outer calls = 2`
@@ -845,6 +884,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s05_undo_redo_stacks`
+
 ```text
 "one", redo stack: 2
 "one two", redo stack: 1
@@ -870,6 +911,8 @@ fn main() {
     println!("{doc} {}", h.undo.len());
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s05_quiz_new_edit_clears_redo` (the example file includes `Edit` and `History`)
 
 - **A.** `acb 3`
 - **B.** `ac 2`
@@ -951,6 +994,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s05_coalescing`
+
 ```text
 15 keystrokes, 3 undo steps: [Insert { at: 0, text: "hello" }, Insert { at: 5, text: " big" }, Insert { at: 9, text: " world" }]
 "hello big"
@@ -974,6 +1019,8 @@ fn main() {
     println!("{doc} {}", h.undo.len());
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s05_quiz_coalescing_steps` (the example file includes `Edit` and the coalescing `History`)
 
 - **A.** `xab cd 2`
 - **B.** `xab cd 3`
@@ -1038,6 +1085,8 @@ fn main() {
     println!("len after undo: {}", doc.len());
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s05_memento_snapshots`
 
 ```text
 snapshots hold 10499500 bytes for 1000 bytes of edits
@@ -1111,7 +1160,9 @@ fn main() {
 }
 ```
 
-```rust
+▶ Run: `cargo run -p patterns-07-command --example s06_batch_macro`
+
+```text
 let count = 1; print(count); count += 1;
 6 steps, 1 undo entry
 let x = 1; print(x); x += 1;
@@ -1161,6 +1212,8 @@ fn main() {
     println!("{doc:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s06_quiz_forward_order_inverse_panics` (panics on purpose)
 
 - **A.** Prints `""`; order does not matter for deletes
 - **B.** Prints `"cd"`
@@ -1250,6 +1303,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s06_transaction_rollback`
+
 ```text
 Ok(()) "Hello world"
 Err(OutOfRange { at: 99, len: 9 }) "Hello world"
@@ -1277,6 +1332,8 @@ fn main() {
     println!("{r:?} {doc}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s06_quiz_transaction_mismatch` (the example file includes `Edit`, `EditError` and `transact`)
 
 - **A.** `Err(Mismatch { at: 0 }) bcd`
 - **B.** `Err(Mismatch { at: 0 }) abc`
@@ -1335,6 +1392,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s07_job_queue`
+
 ```text
 job 0: 1
 job 1: 55
@@ -1372,6 +1431,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0277: [snippets/s07_quiz_rc_job_not_send.rs](snippets/s07_quiz_rc_job_not_send.rs)
+
 - **A.** Prints `1`
 - **B.** Compiles, then panics with a borrow error on the worker
 - **C.** Compile error E0277: `Rc<RefCell<i32>>` cannot be sent between threads safely
@@ -1407,6 +1468,8 @@ fn main() {
     worker.join().unwrap();
 }
 ```
+
+▶ Must fail with E0597: [snippets/s07_job_borrows_local.rs](snippets/s07_job_borrows_local.rs)
 
 ```text
 error[E0597]: `name` does not live long enough
@@ -1445,6 +1508,8 @@ pub fn run_jobs() -> usize {
     worker.join().unwrap()
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s07_quiz_join_before_drop_deadlocks` (its `main` calls `run_jobs` on a helper thread and shows that it is still blocked after 500 ms)
 
 - **A.** Returns 3
 - **B.** It hangs forever
@@ -1522,6 +1587,8 @@ fn main() {
     actor.join().unwrap();
 }
 ```
+
+▶ Run: `cargo run -p patterns-07-command --example s07_actor`
 
 Messages are processed one at a time in arrival order, which makes every command atomic with respect to the others for free. In async code the same shape uses tokio's `mpsc` plus `oneshot` channels for replies. Enum messages also make the actor easy to test (feed it a `Vec<Msg>`) and easy to put behind a network boundary later.
 
@@ -1628,6 +1695,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s08_cqrs_account`
+
 ```text
 rejected: account not open
 rejected: insufficient funds: 50 < 80
@@ -1657,6 +1726,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s08_process_command_builder`
+
 ```text
 "git"
 ["log", "--oneline", "-n", "3"]
@@ -1676,6 +1747,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-07-command --example s08_quiz_command_reborrow`
+
 - **A.** `1`
 - **B.** Compile error E0499: `c` is borrowed by `c2`
 - **C.** `3`
@@ -1693,9 +1766,16 @@ Right. Every call mutates the same `Command`; `c2` is just a reborrow of `c`, an
 
 ## Exercises
 
+The exercises are real code. Each one is a module in [`src/exercises.rs`](src/exercises.rs) with `todo!()` bodies; [`tests/exercises.rs`](tests/exercises.rs) holds the tests.
+
+- Work in `src/exercises.rs` and check with `cargo test -p patterns-07-command` (all exercise tests fail until you fill in the stubs).
+- Reference solutions are in [`src/solutions.rs`](src/solutions.rs): `cargo test -p patterns-07-command --features solutions` runs the same tests against them.
+
 ### 1. Invertible cursor moves [Level 1]
 
 Write `enum Move { Up(i32), Down(i32), Left(i32), Right(i32) }` with `apply(&self, pos: &mut (i32, i32))` (x grows to the right, y grows downwards) and `inverse(&self) -> Move`. Check that applying a list of moves and then their inverses in reverse order returns to the start, and that `m.inverse().inverse() == m` for every move.
+
+Work in module `ex1_moves` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1707,9 +1787,13 @@ Derive `Debug, Clone, Copy, PartialEq`. Each variant's inverse is its opposite d
 <details>
 <summary>Show solution</summary>
 
+This is module `ex1_moves` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex1_moves` in src/solutions.rs, which `cargo test -p patterns-07-command --features solutions` checks -->
 ```rust
+/// A cursor move. x grows to the right, y grows downwards.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Move {
+pub enum Move {
     Up(i32),
     Down(i32),
     Left(i32),
@@ -1717,7 +1801,7 @@ enum Move {
 }
 
 impl Move {
-    fn apply(&self, pos: &mut (i32, i32)) {
+    pub fn apply(&self, pos: &mut (i32, i32)) {
         match *self {
             Move::Up(n) => pos.1 -= n,
             Move::Down(n) => pos.1 += n,
@@ -1725,7 +1809,8 @@ impl Move {
             Move::Right(n) => pos.0 += n,
         }
     }
-    fn inverse(&self) -> Move {
+
+    pub fn inverse(&self) -> Move {
         match *self {
             Move::Up(n) => Move::Down(n),
             Move::Down(n) => Move::Up(n),
@@ -1733,23 +1818,6 @@ impl Move {
             Move::Right(n) => Move::Left(n),
         }
     }
-}
-
-fn main() {
-    let moves = [Move::Right(3), Move::Down(2), Move::Left(10), Move::Up(7)];
-    let mut pos = (0, 0);
-    for m in &moves {
-        m.apply(&mut pos);
-    }
-    assert_eq!(pos, (-7, -5));
-    for m in moves.iter().rev() {
-        m.inverse().apply(&mut pos);
-    }
-    assert_eq!(pos, (0, 0));
-    for m in moves {
-        assert_eq!(m.inverse().inverse(), m);
-    }
-    println!("ok");
 }
 ```
 
@@ -1759,7 +1827,9 @@ Moves commute, so here even forward-order undo would work; text edits do not com
 
 ### 2. A generic history over trait-object commands [Level 2]
 
-Define `trait Command { fn execute(&mut self, v: &mut Vec<i32>); fn undo(&mut self, v: &mut Vec<i32>); }` and two commands: `Push(i32)` and `Clear`, where `Clear` must remember the old contents to undo. Write a `History` with `run`, `undo` and `redo` over `Box<dyn Command>`, where `run` clears the redo stack. Test that a run after an undo makes `redo` return `false`.
+Define `trait Command { fn execute(&mut self, v: &mut Vec<i32>); fn undo(&mut self, v: &mut Vec<i32>); }` and two commands: `Push(i32)` and `Clear`, where `Clear` must remember the old contents to undo. Write a `History` with `run`, `undo` and `redo` over `Box<dyn Command>`, where `run` clears the redo stack. Test that a run after an undo makes `redo` return `false`. The tests check exactly that.
+
+Work in module `ex2_history` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1771,13 +1841,17 @@ Define `trait Command { fn execute(&mut self, v: &mut Vec<i32>); fn undo(&mut se
 <details>
 <summary>Show solution</summary>
 
+This is module `ex2_history` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex2_history` in src/solutions.rs, which `cargo test -p patterns-07-command --features solutions` checks -->
 ```rust
-trait Command {
+pub trait Command {
     fn execute(&mut self, v: &mut Vec<i32>);
     fn undo(&mut self, v: &mut Vec<i32>);
 }
 
-struct Push(i32);
+/// Pushes its value; undo pops it again.
+pub struct Push(pub i32);
 
 impl Command for Push {
     fn execute(&mut self, v: &mut Vec<i32>) {
@@ -1789,8 +1863,9 @@ impl Command for Push {
     }
 }
 
+/// Clears the vector; remembers the old contents so it can undo.
 #[derive(Default)]
-struct Clear {
+pub struct Clear {
     saved: Vec<i32>,
 }
 
@@ -1804,53 +1879,38 @@ impl Command for Clear {
 }
 
 #[derive(Default)]
-struct History {
+pub struct History {
     undo: Vec<Box<dyn Command>>,
     redo: Vec<Box<dyn Command>>,
 }
 
 impl History {
-    fn run(&mut self, v: &mut Vec<i32>, mut cmd: Box<dyn Command>) {
+    /// Execute `cmd`, push it on the undo stack and clear the redo stack.
+    pub fn run(&mut self, v: &mut Vec<i32>, mut cmd: Box<dyn Command>) {
         cmd.execute(v);
         self.undo.push(cmd);
         self.redo.clear();
     }
-    fn undo(&mut self, v: &mut Vec<i32>) -> bool {
-        let Some(mut cmd) = self.undo.pop() else { return false };
+
+    /// Undo the newest command. Returns `false` if there was nothing to undo.
+    pub fn undo(&mut self, v: &mut Vec<i32>) -> bool {
+        let Some(mut cmd) = self.undo.pop() else {
+            return false;
+        };
         cmd.undo(v);
         self.redo.push(cmd);
         true
     }
-    fn redo(&mut self, v: &mut Vec<i32>) -> bool {
-        let Some(mut cmd) = self.redo.pop() else { return false };
+
+    /// Redo the newest undone command. Returns `false` if there was nothing to redo.
+    pub fn redo(&mut self, v: &mut Vec<i32>) -> bool {
+        let Some(mut cmd) = self.redo.pop() else {
+            return false;
+        };
         cmd.execute(v);
         self.undo.push(cmd);
         true
     }
-}
-
-fn main() {
-    let mut v = Vec::new();
-    let mut h = History::default();
-    h.run(&mut v, Box::new(Push(1)));
-    h.run(&mut v, Box::new(Push(2)));
-    h.run(&mut v, Box::new(Clear::default()));
-    assert!(v.is_empty());
-
-    assert!(h.undo(&mut v));
-    assert_eq!(v, [1, 2]);
-    assert!(h.redo(&mut v)); // Clear runs again and re-saves [1, 2]
-    assert!(v.is_empty());
-    assert!(h.undo(&mut v));
-    assert!(h.undo(&mut v));
-    assert_eq!(v, [1]);
-
-    h.run(&mut v, Box::new(Push(9)));
-    assert!(!h.redo(&mut v), "a new command must clear the redo stack");
-    assert_eq!(v, [1, 9]);
-    while h.undo(&mut v) {}
-    assert!(v.is_empty());
-    println!("ok");
 }
 ```
 
@@ -1862,6 +1922,8 @@ The history never sees a `Vec` borrow outlive a call, so `v` is free to inspect 
 
 Extend the coalescing history: each edit is `Insert { at: usize, text: String, t_ms: u64 }`. Merge into the top of the undo stack only if the new insert is contiguous, does not start with whitespace, and arrives less than 500 ms after the previous keystroke of that group. Keep the time of the latest merged keystroke. Write `type_str(&mut self, doc, start_at, s, t0, gap_ms)` that types `s` one char at a time, `gap_ms` apart, and test that a slow typist gets more undo steps than a fast one.
 
+Work in module `ex3_coalescing` of `src/exercises.rs`.
+
 <details>
 <summary>Hint</summary>
 
@@ -1872,36 +1934,46 @@ Match on `(self.undo.last_mut(), &edit)` as in section 5 and add a condition on 
 <details>
 <summary>Show solution</summary>
 
+This is module `ex3_coalescing` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex3_coalescing` in src/solutions.rs, which `cargo test -p patterns-07-command --features solutions` checks -->
 ```rust
 #[derive(Debug, Clone, PartialEq)]
-enum Edit {
+pub enum Edit {
     Insert { at: usize, text: String, t_ms: u64 },
 }
 
 impl Edit {
-    fn apply(&self, doc: &mut String) {
+    pub fn apply(&self, doc: &mut String) {
         let Edit::Insert { at, text, .. } = self;
         doc.insert_str(*at, text);
     }
-    fn undo(&self, doc: &mut String) {
+    pub fn undo(&self, doc: &mut String) {
         let Edit::Insert { at, text, .. } = self;
         doc.replace_range(*at..*at + text.len(), "");
     }
 }
 
-const WINDOW_MS: u64 = 500;
+pub const WINDOW_MS: u64 = 500;
 
 #[derive(Default)]
-struct History {
-    undo: Vec<Edit>,
+pub struct History {
+    pub undo: Vec<Edit>,
 }
 
 impl History {
-    fn run(&mut self, doc: &mut String, edit: Edit) {
+    /// Apply `edit`, merging it into the top of the stack when it is contiguous,
+    /// does not start with whitespace, and comes less than `WINDOW_MS` after the
+    /// latest keystroke of that group.
+    pub fn run(&mut self, doc: &mut String, edit: Edit) {
         edit.apply(doc);
         if let (
             Some(Edit::Insert { at, text, t_ms }),
-            Edit::Insert { at: new_at, text: new_text, t_ms: new_t },
+            Edit::Insert {
+                at: new_at,
+                text: new_text,
+                t_ms: new_t,
+            },
         ) = (self.undo.last_mut(), &edit)
         {
             let contiguous = *at + text.len() == *new_at;
@@ -1916,56 +1988,34 @@ impl History {
         self.undo.push(edit);
     }
 
-    fn type_str(&mut self, doc: &mut String, start_at: usize, s: &str, t0: u64, gap_ms: u64) {
+    /// Type `s` one char at a time at byte offset `start_at`, the first key at
+    /// `t0` and each following key `gap_ms` later.
+    pub fn type_str(
+        &mut self,
+        doc: &mut String,
+        start_at: usize,
+        s: &str,
+        t0: u64,
+        gap_ms: u64,
+    ) {
         for (k, (i, ch)) in s.char_indices().enumerate() {
-            let edit = Edit::Insert { at: start_at + i, text: ch.to_string(), t_ms: t0 + k as u64 * gap_ms };
+            let edit = Edit::Insert {
+                at: start_at + i,
+                text: ch.to_string(),
+                t_ms: t0 + k as u64 * gap_ms,
+            };
             self.run(doc, edit);
         }
     }
 
-    fn undo(&mut self, doc: &mut String) -> bool {
-        let Some(edit) = self.undo.pop() else { return false };
+    /// Undo the newest step. Returns `false` if there was nothing to undo.
+    pub fn undo(&mut self, doc: &mut String) -> bool {
+        let Some(edit) = self.undo.pop() else {
+            return false;
+        };
         edit.undo(doc);
         true
     }
-}
-
-fn main() {
-    // fast typist: 100 ms between keys, words split only at spaces
-    let mut doc = String::new();
-    let mut fast = History::default();
-    fast.type_str(&mut doc, 0, "make it work", 0, 100);
-    assert_eq!(fast.undo.len(), 3);
-
-    // slow typist: 600 ms between keys, every key is its own step
-    let mut doc2 = String::new();
-    let mut slow = History::default();
-    slow.type_str(&mut doc2, 0, "make it work", 0, 600);
-    assert_eq!(slow.undo.len(), 12);
-    assert!(slow.undo.len() > fast.undo.len());
-
-    // a long word typed steadily stays one step even though it takes 1.4 s
-    let mut doc3 = String::new();
-    let mut h = History::default();
-    h.type_str(&mut doc3, 0, "antidisestablishment", 0, 70);
-    assert_eq!(h.undo.len(), 1);
-
-    // a pause in the middle of a word splits it
-    let end = doc3.len();
-    h.type_str(&mut doc3, end, "arian", 5_000, 70);
-    assert_eq!(h.undo.len(), 2);
-    assert!(h.undo(&mut doc3));
-    assert_eq!(doc3, "antidisestablishment");
-
-    // multi-byte text: offsets are bytes from char_indices
-    let mut doc4 = String::new();
-    let mut h4 = History::default();
-    h4.type_str(&mut doc4, 0, "héllo wörld", 0, 50);
-    assert_eq!(doc4, "héllo wörld");
-    assert_eq!(h4.undo.len(), 2);
-    assert!(h4.undo(&mut doc4));
-    assert_eq!(doc4, "héllo");
-    println!("ok");
 }
 ```
 
@@ -1975,7 +2025,9 @@ Comparing against the time of the *latest* keystroke, not the first one of the g
 
 ### 4. An undoable document actor [Level 4]
 
-Build an actor thread that owns a `String` and an undo/redo history of enum edits. Its message enum is `Insert { at, text }`, `Undo`, `Redo`, and `Get(Sender<String>)`. Invalid inserts (not on a char boundary) must be ignored rather than crash the actor. Drive it from two client threads and check the final document and undo behaviour from `main`. The actor must shut down cleanly when the last sender is dropped and return how many edits it applied.
+Build an actor thread that owns a `String` and an undo/redo history of enum edits. Its message enum is `Insert { at, text }`, `Undo`, `Redo`, and `Get(Sender<String>)`. Invalid inserts (not on a char boundary) must be ignored rather than crash the actor. Drive it from two client threads and check the final document and undo behaviour from `main`. The actor must shut down cleanly when the last sender is dropped and return how many edits it applied. In the crate you write `spawn_doc`; a `get` helper that sends `Msg::Get` and waits for the reply is provided, and the tests play the role of `main`.
+
+Work in module `ex4_actor` of `src/exercises.rs`.
 
 <details>
 <summary>Hint</summary>
@@ -1987,39 +2039,51 @@ The actor loop is `for msg in rx { match msg { ... } }`, returning a count from 
 <details>
 <summary>Show solution</summary>
 
+This is module `ex4_actor` of [`src/solutions.rs`](src/solutions.rs); the tests in `tests/exercises.rs` check it.
+
+<!-- not checked: copy of `ex4_actor` in src/solutions.rs, which `cargo test -p patterns-07-command --features solutions` checks -->
 ```rust
 use std::sync::mpsc::{self, Sender};
 use std::thread::{self, JoinHandle};
 
 #[derive(Debug, Clone, PartialEq)]
-enum Edit {
+pub enum Edit {
     Insert { at: usize, text: String },
     Delete { at: usize, text: String },
 }
 
 impl Edit {
-    fn apply(&self, doc: &mut String) {
+    pub fn apply(&self, doc: &mut String) {
         match self {
             Edit::Insert { at, text } => doc.insert_str(*at, text),
             Edit::Delete { at, text } => doc.replace_range(*at..*at + text.len(), ""),
         }
     }
-    fn inverse(&self) -> Edit {
+    pub fn inverse(&self) -> Edit {
         match self {
-            Edit::Insert { at, text } => Edit::Delete { at: *at, text: text.clone() },
-            Edit::Delete { at, text } => Edit::Insert { at: *at, text: text.clone() },
+            Edit::Insert { at, text } => Edit::Delete {
+                at: *at,
+                text: text.clone(),
+            },
+            Edit::Delete { at, text } => Edit::Insert {
+                at: *at,
+                text: text.clone(),
+            },
         }
     }
 }
 
-enum Msg {
+pub enum Msg {
     Insert { at: usize, text: String },
     Undo,
     Redo,
     Get(Sender<String>),
 }
 
-fn spawn_doc() -> (Sender<Msg>, JoinHandle<usize>) {
+/// Spawn the actor. It owns the document and its undo/redo history, ignores
+/// inserts that are not on a char boundary, and when the last `Sender` is
+/// dropped it returns how many edits it applied.
+pub fn spawn_doc() -> (Sender<Msg>, JoinHandle<usize>) {
     let (tx, rx) = mpsc::channel::<Msg>();
     let handle = thread::spawn(move || {
         let mut doc = String::new();
@@ -2060,49 +2124,15 @@ fn spawn_doc() -> (Sender<Msg>, JoinHandle<usize>) {
     (tx, handle)
 }
 
-fn get(doc: &Sender<Msg>) -> String {
+/// Ask the actor for a copy of the document and wait for the reply.
+pub fn get(doc: &Sender<Msg>) -> String {
     let (tx, rx) = mpsc::channel();
     doc.send(Msg::Get(tx)).unwrap();
     rx.recv().unwrap()
 }
-
-fn main() {
-    let (doc, actor) = spawn_doc();
-
-    let a = {
-        let doc = doc.clone();
-        thread::spawn(move || doc.send(Msg::Insert { at: 0, text: "world".into() }).unwrap())
-    };
-    a.join().unwrap();
-    let b = {
-        let doc = doc.clone();
-        thread::spawn(move || doc.send(Msg::Insert { at: 0, text: "hello ".into() }).unwrap())
-    };
-    b.join().unwrap();
-    assert_eq!(get(&doc), "hello world");
-
-    doc.send(Msg::Insert { at: 99, text: "!".into() }).unwrap(); // ignored
-    doc.send(Msg::Insert { at: 11, text: "!".into() }).unwrap();
-    assert_eq!(get(&doc), "hello world!");
-
-    doc.send(Msg::Undo).unwrap();
-    doc.send(Msg::Undo).unwrap();
-    assert_eq!(get(&doc), "world");
-    doc.send(Msg::Redo).unwrap();
-    assert_eq!(get(&doc), "hello world");
-
-    doc.send(Msg::Insert { at: 5, text: ",".into() }).unwrap();
-    doc.send(Msg::Redo).unwrap(); // nothing to redo: the new edit cleared it
-    assert_eq!(get(&doc), "hello, world");
-
-    drop(doc);
-    let applied = actor.join().unwrap();
-    assert_eq!(applied, 4);
-    println!("ok");
-}
 ```
 
-Because messages from one sender arrive in order and the actor handles one at a time, each `Get` sees every earlier message from the main thread applied. Only edits count in `applied`: the rejected insert and the undo/redo messages do not. Dropping the last `Sender` ends the `for` loop and the thread returns its count.
+Because messages from one sender arrive in order and the actor handles one at a time, each `Get` sees every earlier message from the test thread applied. Only edits count in `applied`: the rejected insert and the undo/redo messages do not. Dropping the last `Sender` ends the `for` loop and the thread returns its count.
 
 </details>
 

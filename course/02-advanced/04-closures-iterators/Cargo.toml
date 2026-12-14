@@ -1,0 +1,12 @@
+[package]
+name = "advanced-04-closures-iterators"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Closures and iterators, from the inside"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-04-closures-iterators --features solutions
+solutions = []
+
+[dependencies]

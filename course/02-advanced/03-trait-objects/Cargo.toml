@@ -1,0 +1,12 @@
+[package]
+name = "advanced-03-trait-objects"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Trait objects and dynamic dispatch"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-03-trait-objects --features solutions
+solutions = []
+
+[dependencies]

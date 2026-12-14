@@ -2,7 +2,16 @@
 
 # Ownership, properly
 
-Ownership is how Rust frees memory and other resources deterministically without a garbage collector. This page covers the rules, what a move really does at runtime, `Copy` vs `Clone`, `Drop`, partial moves, closures, and the three borrow-checker errors you will meet most. Every snippet was checked against Rust 2021; paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+Ownership is how Rust frees memory and other resources deterministically without a garbage collector. This page covers the rules, what a move really does at runtime, `Copy` vs `Clone`, `Drop`, partial moves, closures, and the three borrow-checker errors you will meet most. Every code block is checked against rustc 1.97 (edition 2024): blocks that run are examples in this crate, blocks that must fail are snippets that produce exactly the error stated. You can also paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+
+## How to use this lesson
+
+This lesson is the Cargo package `basics-05-ownership`:
+
+- `examples/`: every runnable block, named by section (`s04_drop_order.rs`). Run one with `cargo run -p basics-05-ownership --example <name>`; the `▶ Run` line under each block gives the exact command.
+- `snippets/`: blocks that must fail to compile, each with the expected error in its first lines. Many blocks below show a failing line as a comment; its snippet is the same program with that line enabled. Try one from this directory with `rustc --edition 2024 --crate-type lib snippets/<name>.rs`.
+- `src/exercises.rs`: the graded exercises at the end. Check your work with `cargo test -p basics-05-ownership`; the reference solutions are in `src/solutions.rs` (`cargo test -p basics-05-ownership --features solutions`).
+- `cargo xtask check course/01-basics/05-ownership` (from the repo root) verifies all of the above.
 
 **Sections:** [1 · Rules & memory](#s1) · [2 · Moves](#s2) · [3 · Copy vs Clone](#s3) · [4 · Drop & RAII](#s4) · [5 · Partial moves](#s5) · [6 · Loops & closures](#s6) · [7 · Vec ownership](#s7) · [8 · E0382 / E0505 / E0507](#s8) · [Exercises](#ex) · [Cheat-sheet](#recap)
 
@@ -18,39 +27,17 @@ The whole system rests on three rules from [the Book](https://doc.rust-lang.org/
 
 Those rules matter most for values that own a resource, such as heap memory. An `i32` is four bytes that live wherever the variable lives (on the stack for a local). A `String` is a small fixed-size header (pointer, length, capacity: three `usize`s, 24 bytes on a 64-bit target) that lives on the stack, plus a heap buffer holding the bytes. The header *owns* the buffer: someone has to free it exactly once.
 
-#### Stack (main's frame)
-
-**n**
-
-: i32 = 42
-
-4 bytes, inline
-
-**s**
-
-: String
-
-ptr →
-
-len = 5
-
-cap = 5
-
-#### Heap
-
-allocation owned by
-
-**s**
-
-h
-
-e
-
-l
-
-l
-
-o
+```text
+Stack (main's frame)                  Heap
++-----------------------+
+| n: i32 = 42           |  4 bytes, inline
++-----------------------+
+| s: String             |
+|   ptr  ---------------+------>  +---+---+---+---+---+
+|   len = 5             |         | h | e | l | l | o |
+|   cap = 5             |         +---+---+---+---+---+
++-----------------------+         allocation owned by s
+```
 
 Freed when `s` is dropped. If two variables both thought they owned it, it would be freed twice.
 
@@ -62,8 +49,11 @@ fn main() {
     let s = String::from("hello");
     println!("{} {}", size_of::<i32>(), size_of::<String>()); // 4 24 (64-bit)
     println!("{} {}", s.len(), s.capacity());               // 5 5
+    println!("{n}");
 }   // s dropped here: heap buffer freed. n needs no cleanup.
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s01_string_header_and_heap`
 
 That is the real reason `String` and `i32` behave differently on assignment: copying the four bytes of an `i32` gives you a fully independent value, but copying the 24-byte header of a `String` would give you two headers pointing at one buffer. Rust resolves that by *moving* instead (Section 2).
 
@@ -114,6 +104,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s02_moves`
+
+▶ The commented-out line must fail with E0382: [snippets/s02_use_after_move.rs](snippets/s02_use_after_move.rs)
+
 Notice `mut` on the parameter: mutability belongs to the *binding*, not the value. Once you own something you can rebind it as mutable.
 
 ### What a move costs at runtime
@@ -132,6 +126,8 @@ let b = pass(a);
 let a = b.clone() + "y";
 println!("{a} {b}");
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s02_quiz_shadowing_after_move`
 
 - **A.** error[E0382]: `a` was moved into `pass`
 - **B.** Prints `xy x`
@@ -164,7 +160,7 @@ Right. Moves are shallow and the bookkeeping is done by the compiler. Only `t` w
 ### Pitfalls
 
 - Passing a `String` to a function that only reads it. Take `&str` instead and the caller keeps ownership.
-- Expecting a moved-from variable to be "empty". It isn't empty; it's unusable until you assign it a new value (`s = String::new();` on a `let mut s` makes it usable again).
+- Expecting a moved-from variable to be "empty". It isn't empty; it's unusable until you assign it a new value (`s = String::new();` on a `let mut s` makes it usable again: `cargo run -p basics-05-ownership --example s02_reassign_after_move`).
 
 <a id="s3"></a>
 
@@ -191,6 +187,8 @@ let r2 = r;                     // &T is Copy: r and r2 both usable
 let g2 = g.clone();             // explicit deep copy: new heap buffer
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s03_copy_vs_clone` (prints every binding)
+
 Opting in is a design decision: once a public type is `Copy`, removing it is a breaking change, and adding a non-`Copy` field later becomes impossible. Derive it for small plain-data types (coordinates, IDs, flags).
 
 **Quiz:** Does this compile?
@@ -199,6 +197,8 @@ Opting in is a design decision: once a public type is `Copy`, removing it is a b
 #[derive(Clone, Copy)]
 struct Person { name: String }
 ```
+
+▶ Must fail with E0204: [snippets/s03_quiz_copy_with_string_field.rs](snippets/s03_quiz_copy_with_string_field.rs)
 
 - **A.** Yes; copies of `Person` will share the name
 - **B.** No: error[E0204], the trait `Copy` cannot be implemented for this type
@@ -224,13 +224,13 @@ Right. A type can be `Copy` only if every field is `Copy`. `String` isn't, so th
 
 **B.** `(u8, &str, [f64; 3])`
 
-Right. `u8`, `&str` (a shared reference) and an array of `f64` are all `Copy`, so the tuple is too.
+Right. `u8`, `&str` (a shared reference) and an array of `f64` are all `Copy`, so the tuple is too (`cargo run -p basics-05-ownership --example s03_quiz_which_is_copy` only compiles because it is). `&mut i32` ([snippets/s03_quiz_mut_ref_not_copy.rs](snippets/s03_quiz_mut_ref_not_copy.rs)) and `[String; 2]` ([snippets/s03_quiz_array_of_string_not_copy.rs](snippets/s03_quiz_array_of_string_not_copy.rs)) fail a `T: Copy` bound with E0277.
 
 </details>
 
 ### Pitfalls
 
-- `Copy` and `Drop` are mutually exclusive: implementing both is error E0184.
+- `Copy` and `Drop` are mutually exclusive: implementing both is error E0184 ([snippets/s03_copy_and_drop_exclusive.rs](snippets/s03_copy_and_drop_exclusive.rs)).
 - Sprinkling `.clone()` to silence the borrow checker. It's correct, but each clone of a `String` or `Vec` is an allocation; reach for a borrow first.
 - Large `Copy` arrays (`[u8; 4096]`) are copied in full on every by-value use. That's legal but can be slow.
 
@@ -275,6 +275,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s04_drop_order` (its expected output is checked to be exactly the block below)
+
 Output:
 
 ```text
@@ -292,7 +294,7 @@ drop first
 drop second
 ```
 
-> You can't call `x.drop()` yourself (error E0040, explicit destructor calls not allowed), because the compiler would then drop it a second time at scope end. Use `drop(x)`, which takes ownership.
+> You can't call `x.drop()` yourself (error E0040, "explicit use of destructor method", [snippets/s04_explicit_drop_call.rs](snippets/s04_explicit_drop_call.rs)), because the compiler would then drop it a second time at scope end. Use `drop(x)`, which takes ownership.
 
 **Quiz:** How is `std::mem::drop` implemented?
 
@@ -305,7 +307,7 @@ drop second
 
 **A.** `pub fn drop<T>(_x: T) {}`, an empty function
 
-Right. It takes its argument by value, so ownership moves into the function, and the parameter goes out of scope at the closing brace. Ordinary scope rules do the work. For a `Copy` type it does nothing useful, because it receives a copy.
+Right. It takes its argument by value, so ownership moves into the function, and the parameter goes out of scope at the closing brace. Ordinary scope rules do the work. (In current std it is declared as a `const fn` with an unstable `Destruct` bound, but the body is still empty.) For a `Copy` type it does nothing useful, because it receives a copy.
 
 </details>
 
@@ -350,6 +352,10 @@ let Person { ref name, age } = p2;   // name: &String, age: u32 (copied)
 println!("{name} {age} {:?}", p2);    // p2 still whole
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s05_partial_moves`
+
+▶ The commented-out line must fail with E0382: [snippets/s05_use_partially_moved.rs](snippets/s05_use_partially_moved.rs)
+
 The same happens with `match` and `if let`: binding a non-`Copy` payload by value moves it out of the scrutinee.
 
 ```rust
@@ -359,6 +365,10 @@ println!("{:?}", opt);                      // still usable
 // With `if let Some(s) = opt`, the line above would be
 // error[E0382]: borrow of partially moved value: `opt`
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s05_if_let_on_reference`
+
+▶ The by-value version must fail with E0382: [snippets/s05_if_let_moves_payload.rs](snippets/s05_if_let_moves_payload.rs)
 
 **Quiz:** After `let name = p.name;`, which line compiles?
 
@@ -371,13 +381,13 @@ println!("{:?}", opt);                      // still usable
 
 **B.** `let a = p.age;`
 
-Right. Only the `name` field is gone; `p.age` is intact. Using `p` as a whole would need all fields.
+Right. Only the `name` field is gone; `p.age` is intact. Using `p` as a whole would need all fields: `let q = p;` is E0382 "use of partially moved value", and the `println!` is E0382 "borrow of partially moved value" (the snippet above).
 
 </details>
 
 ### Pitfalls
 
-- You cannot move a field out of a type that implements `Drop`: error E0509, "cannot move out of type `Guard`, which implements the `Drop` trait". Its `drop` needs every field. Use `std::mem::take` / `Option::take` on a `&mut` instead.
+- You cannot move a field out of a type that implements `Drop`: error E0509, "cannot move out of type `Guard`, which implements the `Drop` trait". Its `drop` needs every field ([snippets/s05_move_out_of_drop_type.rs](snippets/s05_move_out_of_drop_type.rs)). Use `std::mem::take` / `Option::take` on a `&mut` instead.
 - You cannot partially move out of something behind a reference (`&self`, `&Person`): that's E0507, see Section 8.
 
 <a id="s6"></a>
@@ -398,6 +408,8 @@ for _ in 0..3 {
 // Fixes: consume(s.clone()), or change consume to take &str and pass &s.
 ```
 
+▶ Must fail with E0382: [snippets/s06_move_in_loop.rs](snippets/s06_move_in_loop.rs)
+
 `for x in v` calls `IntoIterator::into_iter(v)`, which consumes a `Vec`. Iterate `&v` (yields `&T`) or `&mut v` (yields `&mut T`) to keep it.
 
 ```rust
@@ -406,6 +418,10 @@ for x in &v { println!("{x}"); }   // borrows; v still usable
 for x in v { consume(x); }         // each element moved out; v consumed
 // v.len()  // error[E0382]: borrow of moved value: `v`
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s06_for_by_ref_then_by_value`
+
+▶ The commented-out line must fail with E0382: [snippets/s06_for_consumes_vec.rs](snippets/s06_for_consumes_vec.rs)
 
 ### Closures and `move`
 
@@ -428,7 +444,12 @@ let c = move || s;               // body moves s OUT: closure is only FnOnce
 let a = c();
 // let b = c();  // error[E0382]: use of moved value: `c`
 //   closure cannot be invoked more than once because it moves the variable `s`
+println!("{a}");
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s06_closures_and_move`
+
+▶ The three commented-out errors: [snippets/s06_spawn_without_move.rs](snippets/s06_spawn_without_move.rs) (E0373), [snippets/s06_use_after_move_into_closure.rs](snippets/s06_use_after_move_into_closure.rs) (E0382), [snippets/s06_fnonce_called_twice.rs](snippets/s06_fnonce_called_twice.rs) (E0382)
 
 > `move` decides how variables get *into* the closure. `Fn` / `FnMut` / `FnOnce` are decided by what the body does with them. A `move` closure that only reads its captures is still `Fn`.
 
@@ -439,6 +460,8 @@ let k = 5;
 let c = move || k + 1;
 println!("{} {k}", c());
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s06_quiz_move_copies_copy_types`
 
 - **A.** error[E0382]: `k` was moved into the closure
 - **B.** Prints `6 5`
@@ -464,7 +487,7 @@ Right. `i32` is `Copy`, so `move` copies `k` into the closure and the original s
 
 **C.** It would capture `&data`, but `spawn` needs a `'static` closure; the thread could outlive `data`
 
-Right. Read-only use means capture by reference, and that reference is tied to the current frame. `move` transfers ownership of `data` to the thread (E0373 otherwise). `std::thread::scope` is the alternative when you want to borrow.
+Right. Read-only use means capture by reference, and that reference is tied to the current frame. `move` transfers ownership of `data` to the thread (E0373 otherwise, [snippets/s06_spawn_without_move.rs](snippets/s06_spawn_without_move.rs)). `std::thread::scope` is the alternative when you want to borrow.
 
 </details>
 
@@ -484,6 +507,8 @@ let v = vec![String::from("a")];
 let first = v[0];    // error[E0507]: cannot move out of index of `Vec<String>`
 ```
 
+▶ Must fail with E0507: [snippets/s07_move_out_of_index.rs](snippets/s07_move_out_of_index.rs)
+
 Pick the fix by what you actually need:
 
 ```rust
@@ -499,6 +524,8 @@ let r = names.remove(0);                  // take it out, shift the rest: O(n)
 println!("{c0} {t1} {r} {:?}", names);     // x y x ["", "z"]
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s07_take_out_of_vec` (also prints `r0`, and shows the `Vec<i32>` case below)
+
 For `Vec<i32>`, `let first = v[0];` compiles: indexing produces a place, and reading a `Copy` value from a place copies it.
 
 **Quiz:** Which line compiles, given `let v: Vec<String> = ...;` (not `mut`)?
@@ -512,14 +539,14 @@ For `Vec<i32>`, `let first = v[0];` compiles: indexing produces a place, and rea
 
 **B.** `let s: String = v.into_iter().next().unwrap();`
 
-Right. `into_iter()` consumes the `Vec`, so you own the elements and can keep the first (the rest are dropped with the iterator).
+Right. `into_iter()` consumes the `Vec`, so you own the elements and can keep the first (the rest are dropped with the iterator): `cargo run -p basics-05-ownership --example s07_quiz_into_iter_first`. A is E0507 (the snippet above), and C is E0596 because `&mut v[0]` needs `let mut v` ([snippets/s07_quiz_take_needs_mut.rs](snippets/s07_quiz_take_needs_mut.rs)).
 
 </details>
 
 ### Pitfalls
 
 - `remove(0)` in a loop is O(n²). Use `drain(..)`, `into_iter()` or a `VecDeque`.
-- Holding `&v[0]` and then calling `v.push(..)`: the push may reallocate, so the borrow checker refuses it (E0502). That's ownership protecting you from a dangling pointer.
+- Holding `&v[0]` and then calling `v.push(..)`: the push may reallocate, so the borrow checker refuses it (E0502, [snippets/s07_push_while_borrowed.rs](snippets/s07_push_while_borrowed.rs)). That's ownership protecting you from a dangling pointer.
 
 <a id="s8"></a>
 
@@ -535,6 +562,8 @@ let s2 = s1;
 println!("{s1}, {s2}");   // error[E0382]: borrow of moved value: `s1`
 ```
 
+▶ Must fail (the same program as in section 2) with E0382: [snippets/s02_use_after_move.rs](snippets/s02_use_after_move.rs)
+
 **Fixes:** borrow instead of moving (`let s2 = &s1;`, or make the function take `&str`); `clone()` if you really need two owners' worth of data; restructure so the last use is the move; or have the function return ownership.
 
 ### E0505: cannot move out of `x` because it is borrowed
@@ -548,6 +577,8 @@ let t = s;          // error[E0505]: cannot move out of `s` because it is borrow
 println!("{r}");    //   - borrow later used here
 ```
 
+▶ Must fail with E0505: [snippets/s08_e0505_move_while_borrowed.rs](snippets/s08_e0505_move_while_borrowed.rs)
+
 **Fixes:** finish using the borrow before the move (borrows end at their last use, thanks to non-lexical lifetimes); clone the value for one side; or don't move at all and keep borrowing.
 
 ```rust
@@ -555,7 +586,10 @@ let s = String::from("hi");
 let r = &s;
 println!("{r}");    // last use of r: borrow ends here
 let t = s;          // fine now
+println!("{t}");
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example s08_end_borrow_before_move`
 
 ### E0507: cannot move out of ... which is behind a shared reference
 
@@ -580,6 +614,10 @@ impl User {
 }
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example s08_e0507_fixes` (adds a `main` that calls each method)
+
+▶ The commented-out getter must fail with E0507: [snippets/s08_e0507_getter.rs](snippets/s08_e0507_getter.rs)
+
 `std::mem::take(&mut x)` needs `T: Default` and replaces `x` with the default. `std::mem::replace(&mut x, new)` works for any type and returns the old value. `Option::take` is `mem::take` specialised for `Option`. All three need a `&mut`, which is the point: you're allowed to swap the owner's value because you hold exclusive access, and the owner is never left holding nothing.
 
 **Quiz:** For the E0505 example (`let r = &s; let t = s; println!("{r}");`), which change makes it compile *without cloning*?
@@ -593,7 +631,7 @@ impl User {
 
 **C.** Move `println!("{r}")` above `let t = s;`
 
-Right. A borrow lasts until its last use, so once `r` is printed, it's dead and moving `s` is fine.
+Right. A borrow lasts until its last use, so once `r` is printed, it's dead and moving `s` is fine (the `s08_end_borrow_before_move` example). B trades the error for E0507, "cannot move out of `*r` which is behind a shared reference" ([snippets/s08_quiz_move_through_deref.rs](snippets/s08_quiz_move_through_deref.rs)); A changes nothing.
 
 </details>
 
@@ -621,9 +659,11 @@ Right. Read-only callers need a view, not ownership, so lending is free and keep
 
 ## Graded exercises
 
+Work in `src/exercises.rs`: each exercise is a function or type with a `todo!()` body and the task in its doc comment. Check your work with `cargo test -p basics-05-ownership` (the tests are in `tests/exercises.rs`). The reference solutions are in `src/solutions.rs`; `cargo test -p basics-05-ownership --features solutions` runs the same tests against them.
+
 ### 1. Stop moving [Easy]
 
-This fails with E0382 on the second call. Fix it without `clone()`.
+This fails with E0382 on the second call. Fix it without `clone()`. In `src/exercises.rs` the function returns its line instead of printing it: implement `len_message` and `both_messages`.
 
 ```rust
 fn print_len(s: String) { println!("{} has {} bytes", s, s.len()); }
@@ -634,6 +674,8 @@ fn main() {
     print_len(s);
 }
 ```
+
+▶ Must fail with E0382: [snippets/ex1_stop_moving_broken.rs](snippets/ex1_stop_moving_broken.rs)
 
 <details>
 <summary>Hint</summary>
@@ -655,11 +697,15 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p basics-05-ownership --example ex1_stop_moving`
+
+The tested version, `len_message(s: &str) -> String` plus `both_messages`, is in [src/solutions.rs](src/solutions.rs).
+
 </details>
 
 ### 2. Predict the drops [Medium]
 
-Using the `Noisy` type from Section 4, write down the exact output before running it.
+Using the `Noisy` type from Section 4, write down the exact output before running it. In `src/exercises.rs`, return your prediction from `predicted_drop_output()`: the test runs this program and compares.
 
 ```rust
 fn eat(n: Noisy) { println!("eating {}", n.0); }
@@ -673,6 +719,8 @@ fn main() {
     println!("end");
 }
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example ex2_predict_the_drops` (only after you have written your prediction)
 
 <details>
 <summary>Hint</summary>
@@ -692,7 +740,7 @@ drop z
 drop y
 ```
 
-`x` moves into `eat` and is dropped at the end of that function. `let _ = y;` binds nothing, and since `y` is a place expression nothing is moved: `y` stays owned by `main`. At the end of `main`, locals drop in reverse order: `_z` then `y`.
+`x` moves into `eat` and is dropped at the end of that function. `let _ = y;` binds nothing, and since `y` is a place expression nothing is moved: `y` stays owned by `main`. At the end of `main`, locals drop in reverse order: `_z` then `y`. See `predicted_drop_output` in [src/solutions.rs](src/solutions.rs).
 
 </details>
 
@@ -708,6 +756,8 @@ impl Inbox {
     fn drain_all(&mut self) -> Vec<String> { todo!() }
 }
 ```
+
+This is the stub in [src/exercises.rs](src/exercises.rs) (there the type and methods are `pub`).
 
 <details>
 <summary>Hint</summary>
@@ -728,6 +778,8 @@ impl Inbox {
 }
 ```
 
+Also in [src/solutions.rs](src/solutions.rs).
+
 `self.messages.drain(..).collect()` also works but builds a new `Vec`; `mem::take` just swaps three words.
 
 </details>
@@ -743,6 +795,8 @@ let mut u = User { name: "old".into() };
 let old = rename(&mut u, "new".into());
 println!("{old} -> {}", u.name);   // old -> new
 ```
+
+▶ Run: `cargo run -p basics-05-ownership --example ex4_rename` (contains the solution, so run it after you have tried)
 
 <details>
 <summary>Hint</summary>
@@ -760,6 +814,8 @@ fn rename(u: &mut User, new_name: String) -> String {
 }
 ```
 
+Also in [src/solutions.rs](src/solutions.rs).
+
 `mem::replace` works for any `T`: it writes the new value and returns the old one, so the place is never left uninitialised. `mem::take` is just `replace(dest, T::default())`.
 
 </details>
@@ -770,7 +826,7 @@ fn rename(u: &mut User, new_name: String) -> String {
 
 | Situation | What happens / what to do |
 |---|---|
-| The rules | One owner per value; owner leaves scope → value dropped. |
+| The rules | One owner per value; when the owner leaves scope, the value is dropped. |
 | `let b = a;`, `f(a)`, `return a` | Move for non-`Copy` types (shallow copy + source invalidated); copy for `Copy` types. |
 | Copy types | Integers, floats, `bool`, `char`, `&T`, fn pointers, tuples/arrays of Copy. Not `String`, `Vec`, `Box`, `&mut T`, or anything with `Drop`. |
 | Need a second owned copy | `.clone()` (explicit, may allocate). |
@@ -778,7 +834,7 @@ fn rename(u: &mut User, new_name: String) -> String {
 | Drop early | `drop(x)`, never `x.drop()` (E0040). |
 | Partial move | Unmoved fields still usable; whole struct isn't. Not allowed out of `Drop` types (E0509). |
 | Loops | Moving in a loop body is E0382; iterate `&v` to keep `v`. |
-| Closures | `move` forces by-value capture; needed for `thread::spawn` (E0373). Body moving a capture out → `FnOnce`. |
+| Closures | `move` forces by-value capture; needed for `thread::spawn` (E0373). A body that moves a capture out makes the closure `FnOnce`. |
 | `v[i]` of non-Copy | E0507. Use `&v[i]`, `.clone()`, `remove`, `swap_remove`, `pop`, `mem::take`, or `into_iter()`. |
 | E0382 | Used after move → borrow, clone, reorder, or return ownership. |
 | E0505 | Moved while borrowed → end the borrow first, or clone. |

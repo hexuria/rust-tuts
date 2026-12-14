@@ -1,0 +1,12 @@
+[package]
+name = "advanced-02-traits-generics"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Traits and generics, all the way down"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-02-traits-generics --features solutions
+solutions = []
+
+[dependencies]

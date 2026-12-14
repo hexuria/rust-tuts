@@ -2,7 +2,18 @@
 
 # Fearless concurrency
 
-What Send and Sync really promise, how locks, channels and atomics fit together, and which bugs the compiler still cannot catch. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+What Send and Sync really promise, how locks, channels and atomics fit together, and which bugs the compiler still cannot catch. Every code block is checked with rustc 1.97 on the 2024 edition by this repository's checker.
+
+## How to use this lesson
+
+This lesson is a Cargo package, `advanced-06-concurrency`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s04_poisoning.rs`). Run one with `cargo run -p advanced-06-concurrency --example <name>`. Most thread output is nondeterministic, so only examples whose output the program forces (through joins, ordered channels or sorting) carry an `// expect-stdout:` block that the checker compares with the real output. The others still have to exit successfully (or panic, where the lesson says so).
+- `snippets/`: every code block that is meant to fail to compile is a standalone file whose header names the error rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `src/exercises.rs`: the four exercises from Section 9, as functions and a type with `todo!()` bodies. Run `cargo test -p advanced-06-concurrency` to check your work. Reference solutions are in `src/solutions.rs` (`cargo test -p advanced-06-concurrency --features solutions`).
+- `cargo xtask check course/02-advanced/06-concurrency` (from the repo root) validates all of the above in one go.
+
+Each code block below is followed by a ▶ line that names the file backing it (for a quiz, that line is inside the answer). Two examples hang on purpose (a forgotten `Sender` and a lock-order deadlock); the checker only builds them.
 
 **Sections:** [1 · Threads](#s1) · [2 · Scoped threads](#s2) · [3 · Send and Sync](#s3) · [4 · Mutex and RwLock](#s4) · [5 · Channels](#s5) · [6 · Atomics](#s6) · [7 · Coordination](#s7) · [8 · Hazards](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
@@ -24,6 +35,10 @@ where
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_spawn_signature`
+
+▶ Must fail with E0277: [snippets/s01_spawn_without_send.rs](snippets/s01_spawn_without_send.rs) (the same wrapper without `Send` on `T`)
+
 - **`F: FnOnce() -> T`**: the closure runs once, on the new thread, so it may consume what it captured.
 - **`F: Send`**: the closure value, including everything it captured, is moved to another thread.
 - **`F: 'static`**: nothing forces you to join, so the thread may outlive the function that spawned it. The closure therefore cannot hold borrows of that function's locals.
@@ -42,6 +57,8 @@ fn main() {
     handle.join().unwrap();
 }
 ```
+
+▶ Must fail with E0373: [snippets/s01_borrow_without_move.rs](snippets/s01_borrow_without_move.rs)
 
 ```text
 error[E0373]: closure may outlive the current function, but it borrows `v`, which is owned by the current function
@@ -64,6 +81,8 @@ fn main() {
     assert_eq!(doubled, 12);
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_move_closure`
 
 ### join returns a Result, and panics travel through it
 
@@ -92,6 +111,8 @@ fn main() {
     assert_eq!(s, "bad value 7");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_join_panic_payload`
 
 The hook prints the thread name plus a numeric thread id in parentheses (the id differs every run):
 
@@ -126,6 +147,8 @@ fn main() {
 
 Right. A `panic!` with formatting arguments builds a `String` payload, so downcasting to `&str` fails. Only a literal with no arguments, such as `panic!("boom")`, gives a `&'static str`. Robust code tries both.
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_quiz_formatted_panic_payload`
+
 </details>
 
 ### Builder, names and parallelism
@@ -158,6 +181,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_builder_names`
+
 ### Detached threads
 
 Dropping a `JoinHandle` detaches the thread: it keeps running, but nobody waits for it. When `main` returns, the process exits and detached threads are stopped wherever they are, without running their remaining code or destructors.
@@ -187,6 +212,8 @@ fn main() {
 **C.** Only `main done`
 
 Right. The handle is dropped, so the thread is detached. `main` returns immediately, the process exits, and the sleeping thread never reaches its `println!`. In our runs it printed only `main done` every time.
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s01_quiz_detached_thread`
 
 </details>
 
@@ -218,6 +245,8 @@ where
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s02_scoped_spawn_signature`
+
 No `Arc`, no clones: two threads read `words` while one of them writes `total`. After the scope ends, both borrows are over and `main` can use the variables again.
 
 ```rust
@@ -241,6 +270,8 @@ fn main() {
     println!("{words:?}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s02_borrow_in_scope`
 
 The borrow checker still runs across threads. A closure that mutates a captured variable holds a unique borrow of it for as long as the thread may run, so two such threads conflict:
 
@@ -270,6 +301,8 @@ fn main() {
 
 Right. Each closure captures `&mut count` for the lifetime `'scope`, and two live `&mut` to the same place is exactly what the borrow checker forbids. That is the data race being rejected at compile time. Use an `AtomicUsize` or a `Mutex` to share the counter.
 
+▶ Must fail with E0499: [snippets/s02_quiz_two_mut_borrows.rs](snippets/s02_quiz_two_mut_borrows.rs)
+
 </details>
 
 ### Splitting a slice across threads
@@ -297,6 +330,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s02_chunks_mut`
+
 > The `move` here is optional. `for x in chunk` consumes the `&mut [u64]`, so the closure already captures `chunk` by value. We checked that the version without `move` compiles too; `move` just states the intent.
 
 `scope` returns whatever its closure returns, and `ScopedJoinHandle::join` gives you each thread's result:
@@ -318,6 +353,8 @@ fn main() {
     assert_eq!(a + b, 31);
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s02_scope_returns_results`
 
 ### Panics inside a scope
 
@@ -345,6 +382,8 @@ fn main() {
 **B.** Both threads are joined, then `scope` itself panics with `a scoped thread panicked`, so `done` is never printed
 
 Right. Threads you did not join yourself are joined automatically at the end of the scope, and if any of them panicked, `scope` panics with the message `a scoped thread panicked` after all threads have finished. The process exits with status 101 here.
+
+▶ Run (panics on purpose): `cargo run -p advanced-06-concurrency --example s02_quiz_scope_panic`
 
 </details>
 
@@ -407,6 +446,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s03_assert_send_sync`
+
 A few entries deserve a reason, because the reasons generalize:
 
 - **`Rc<T>`: neither.** Its reference count is a plain integer. Two clones on two threads would increment it without synchronization. Moving even one clone lets the thread race with the others.
@@ -433,6 +474,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0277: [snippets/s03_rc_not_send.rs](snippets/s03_rc_not_send.rs)
+
 ```text
 error[E0277]: `Rc<i32>` cannot be sent between threads safely
   = help: within `{closure@src/main.rs:6:27: 6:34}`, the trait `Send` is not implemented for `Rc<i32>`
@@ -444,8 +487,11 @@ The "within this closure" note is the auto trait at work: the closure type is `S
 ```text
 error[E0277]: `Cell<i32>` cannot be shared between threads safely
   = help: the trait `Sync` is not implemented for `Cell<i32>`
+  = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicI32` instead
   = note: required for `Arc<Cell<i32>>` to implement `Send`
 ```
+
+▶ Must fail with E0277: [snippets/s03_arc_cell_not_send.rs](snippets/s03_arc_cell_not_send.rs)
 
 **Quiz:** Does this compile?
 
@@ -470,6 +516,8 @@ fn main() {
 **B.** No: E0277, `RefCell<Vec<i32>>` cannot be shared between threads safely
 
 Right. `Arc<T>: Send` requires `T: Sync`, and `RefCell` is not `Sync`. The compiler even suggests the fix: use `std::sync::RwLock` (or `Mutex`) instead.
+
+▶ Must fail with E0277: [snippets/s03_quiz_arc_refcell.rs](snippets/s03_quiz_arc_refcell.rs)
 
 </details>
 
@@ -498,11 +546,13 @@ fn main() {
 
 Right. `Mutex<T>: Sync` needs only `T: Send`, because the mutex serializes access. `RwLock<T>: Sync` needs `T: Sync` as well, because concurrent readers all see `&T`; line B fails with E0277 on `Cell<i32>`.
 
+▶ Must fail with E0277: [snippets/s03_quiz_rwlock_cell.rs](snippets/s03_quiz_rwlock_cell.rs)
+
 </details>
 
 ### Opting in and out
 
-To make a type thread-bound, add a field that is neither `Send` nor `Sync`; `PhantomData<*const ()>` costs nothing at runtime. (Writing `impl !Send for T {}` is a negative impl, which is still unstable: E0658.) To opt in, write `unsafe impl Send`. That is a promise the compiler cannot check, covered properly in the [unsafe deep dive](../09-unsafe-ffi/README.md).
+To make a type thread-bound, add a field that is neither `Send` nor `Sync`; `PhantomData<*const ()>` costs nothing at runtime. (Writing `impl !Send for T {}` is a negative impl, which is still unstable: E0658, see [snippets/s03_negative_impl_unstable.rs](snippets/s03_negative_impl_unstable.rs).) To opt in, write `unsafe impl Send`. That is a promise the compiler cannot check, covered properly in the [unsafe deep dive](../09-unsafe-ffi/README.md).
 
 ```rust
 use std::marker::PhantomData;
@@ -548,6 +598,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s03_opt_in_out`
+
 Note the line `let p = p;` in that closure. It is load-bearing:
 
 **Quiz:** Same idea without the rebinding. What happens?
@@ -578,6 +630,8 @@ fn main() {
 **A.** Compile error E0277: `*mut u8` cannot be sent between threads safely
 
 Right. Since edition 2021, closures capture disjoint fields: `*p.0` makes the closure capture just the field `p.0`, a `*mut u8`, not the `SendPtr` wrapper. The `unsafe impl` never applies. Rebinding (`let p = p;`) or calling a method on `p` forces the whole wrapper to be captured.
+
+▶ Must fail with E0277: [snippets/s03_quiz_disjoint_capture.rs](snippets/s03_quiz_disjoint_capture.rs)
 
 </details>
 
@@ -619,6 +673,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s04_arc_mutex_counter`
+
 `Mutex::lock` blocks until the lock is free and returns `LockResult<MutexGuard<'_, T>>`. The guard dereferences to `T`, and dropping it unlocks. In `*counter.lock().unwrap() += 1;` the guard is a temporary, so it is dropped at the end of that statement. The final count is always 8000: the order in which threads take the lock varies, the total does not.
 
 ### Guard lifetime is lock duration
@@ -658,6 +714,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s04_guard_lifetime`
+
 Temporaries in a `match` scrutinee live until the end of the whole `match`. That includes a guard created there:
 
 **Quiz:** What does this print?
@@ -684,9 +742,13 @@ fn main() {
 
 Right. The `MutexGuard` temporary from `m.lock().unwrap()` lives for the entire `match`, so the arm runs with the lock held. Had the arm called `m.lock()` instead of `try_lock()`, the thread would wait on itself. The std docs leave that case unspecified, saying only that the second call will not return normally (it might deadlock or panic).
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s04_quiz_match_scrutinee_guard`
+
 </details>
 
 > Edition 2024 changed this for `if let` only: temporaries in an `if let` scrutinee are now dropped before the `else` block (they still live through the `then` block). We checked the difference: in an `else` branch, `try_lock()` succeeds on edition 2024 and fails on edition 2021. `match` and `while let` keep the old rule.
+>
+> ▶ Run: `cargo run -p advanced-06-concurrency --example s04_if_let_rescope_2024`
 
 ### Poisoning
 
@@ -722,6 +784,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s04_poisoning`
+
 **Quiz:** What does the last line do?
 
 ```rust
@@ -750,6 +814,8 @@ fn main() {
 **A.** Panics: `` called `Result::unwrap()` on an `Err` value: PoisonError { .. } ``
 
 Right. Unwinding drops the guard, so the mutex is unlocked, but it is also poisoned. `lock()` returns `Err`, and `unwrap()` turns one panic into two. That cascade is why some code recovers with `unwrap_or_else(|e| e.into_inner())`.
+
+▶ Run (panics on purpose): `cargo run -p advanced-06-concurrency --example s04_quiz_poison_unwrap`
 
 </details>
 
@@ -796,6 +862,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s04_exclusive_access_rwlock`
+
 Whether waiting writers block new readers is up to the operating system's implementation, so do not rely on any particular fairness. `RwLock` pays off when reads dominate and hold the lock for a while; for short critical sections the extra bookkeeping may not pay off, so measure before switching.
 
 ### The Arc<Mutex<T>> everywhere smell
@@ -840,6 +908,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_mpsc_multi_producer`
+
 Arrival order across producers may vary between runs, which is why the check sorts before asserting. Within a single sender, values arrive in the order they were sent.
 
 ### When does the receiving loop end?
@@ -875,6 +945,8 @@ fn main() {
 
 Right. The three clones are dropped when their threads finish, but `main` still holds the original `tx`, so the channel never disconnects and the iterator waits for more. Under `timeout 3` it was killed every time (exit status 124). Add `drop(tx);` before the loop.
 
+▶ Build only: `cargo build -p advanced-06-concurrency --example s05_quiz_forgot_drop_tx` (running it hangs: try `timeout 3 cargo run -p advanced-06-concurrency --example s05_quiz_forgot_drop_tx`)
+
 </details>
 
 The non-blocking and timed variants make the states explicit. Disconnection is not data loss: values already in the queue are still delivered. And a failed `send` hands your value back inside `SendError`.
@@ -903,6 +975,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_try_recv_states`
 
 ### Bounded channels, backpressure and rendezvous
 
@@ -933,6 +1007,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_sync_channel_rendezvous`
+
 ### Ownership moves with the message
 
 ```rust
@@ -946,6 +1022,8 @@ fn main() {
     drop(rx);
 }
 ```
+
+▶ Must fail with E0382: [snippets/s05_send_moves_value.rs](snippets/s05_send_moves_value.rs)
 
 ```text
 error[E0382]: borrow of moved value: `report`
@@ -976,9 +1054,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_consumer_owns_state`
+
 ### Sharing a receiver
 
-`Receiver` is `Send` but not `Sync`, so `Arc<Receiver<T>>` cannot cross threads ("`std::sync::mpsc::Receiver<i32>` cannot be shared between threads safely"). Several workers can pull from one queue with `Arc<Mutex<Receiver<T>>>`, but where the guard lives matters a lot. (`std::sync::mpmc` exists, but it is unstable in 1.97: E0658.)
+`Receiver` is `Send` but not `Sync`, so `Arc<Receiver<T>>` cannot cross threads ("`std::sync::mpsc::Receiver<i32>` cannot be shared between threads safely", E0277, see [snippets/s05_arc_receiver_not_send.rs](snippets/s05_arc_receiver_not_send.rs)). Several workers can pull from one queue with `Arc<Mutex<Receiver<T>>>`, but where the guard lives matters a lot. (`std::sync::mpmc` exists, but it is unstable in 1.97: E0658, see [snippets/s05_mpmc_unstable.rs](snippets/s05_mpmc_unstable.rs).)
 
 **Quiz:** Four worker threads each run this loop over a shared `Arc<Mutex<Receiver<Job>>>`. How many jobs can run at the same time?
 
@@ -1004,6 +1084,8 @@ fn worker(receiver: Arc<Mutex<Receiver<Job>>>) {
 **A.** One at a time
 
 Right. `while let` keeps scrutinee temporaries alive for the body, even in edition 2024. Each job runs while its worker holds the lock, and the other workers block in `lock()`. Use `let msg = receiver.lock().unwrap().recv();` as its own statement so the guard dies at the `;`.
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_quiz_shared_receiver_worker` (with a small `main` that runs two jobs on one worker)
 
 </details>
 
@@ -1039,7 +1121,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_guard_in_while_let_vs_let`
+
 We also ran four workers over eight 20 ms jobs and tracked how many ran at once: the `while let` worker never exceeded 1, the separate-`let` worker reached 4.
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s05_worker_concurrency` (asserts the `while let` maximum of 1; the other maximum depends on timing)
 
 ### Pitfalls
 
@@ -1092,6 +1178,8 @@ fn main() {
 
 Right. Each `fetch_add` is a single atomic read-modify-write, and all operations on one atomic variable have a single total modification order that every thread agrees on. `Relaxed` only means the counter imposes no ordering on other memory. Joining the scope then makes the final value visible.
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_quiz_relaxed_counter`
+
 </details>
 
 Integer atomics wrap on overflow instead of panicking, even in debug builds (`fetch_add` returns the old value):
@@ -1105,6 +1193,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_atomic_wraps`
 
 ### Release and Acquire: publishing data
 
@@ -1134,6 +1224,8 @@ fn main() {
     assert_eq!(seen, 42);
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_release_acquire`
 
 `DATA` is accessed with `Relaxed`, yet the consumer is guaranteed to read 42, because the `Release`/`Acquire` pair on `READY` orders it. With `Relaxed` on `READY` there would be no such guarantee: the consumer could observe the flag before the data.
 
@@ -1182,6 +1274,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_seqcst_store_buffering`
+
 > A run that never fails proves nothing about weaker orderings: an outcome the model allows may still be rare or absent on a given machine. Reason from the memory model, not from experiments.
 
 ### Invalid orderings
@@ -1208,6 +1302,10 @@ fn main() {
 **C.** It does not compile
 
 Right. The deny-by-default `invalid_atomic_ordering` lint rejects it: `` error: atomic stores cannot have `Acquire` or `AcqRel` ordering ``. If the ordering comes from a variable, the lint cannot see it and the store panics at runtime with `there is no such thing as an acquire store`.
+
+▶ Must fail to compile: [snippets/s06_quiz_acquire_store.rs](snippets/s06_quiz_acquire_store.rs) (lint error, no error code)
+
+▶ Run (panics on purpose): `cargo run -p advanced-06-concurrency --example s06_acquire_store_runtime_panic` (the ordering hidden behind `black_box`, so the lint cannot see it)
 
 </details>
 
@@ -1271,6 +1369,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_compare_exchange`
+
 The thing CAS protects against is a separate load and store. Each step is atomic, but another thread can slip in between:
 
 ```rust
@@ -1296,7 +1396,9 @@ fn main() {
 }
 ```
 
-This program has no data race and no undefined behaviour, yet it loses updates. Three of our runs printed 38772, 61027 and 58848. Use `fetch_add` or a CAS loop.
+▶ Run: `cargo run -p advanced-06-concurrency --example s06_load_store_lost_updates`
+
+This program has no data race and no undefined behaviour, yet it loses updates. The total changes from run to run and machine to machine: three runs on one machine printed 38772, 61027 and 58848, three on a 4-core machine 33221, 33019 and 15481. Use `fetch_add` or a CAS loop.
 
 ### Pitfalls
 
@@ -1351,6 +1453,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s07_condvar_queue`
+
 `wait_while` writes that loop for you. `wait_timeout_while` also returns a `WaitTimeoutResult` you can ask `timed_out()`:
 
 ```rust
@@ -1384,6 +1488,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s07_condvar_wait_while`
 
 > Lost wakeups are avoided by discipline, not by the Condvar: change the condition while holding the mutex, then notify; check the condition while holding the mutex before waiting. A notify sent when nobody is waiting is not stored.
 
@@ -1430,6 +1536,8 @@ fn main() {
 
 Right. `Barrier::wait` returns a `BarrierWaitResult`, and exactly one thread per round gets `is_leader() == true`, which is handy for one-off work such as swapping buffers between phases. The assertion after `wait` also never fails, because no thread passes until all four have incremented.
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s07_quiz_barrier_leader`
+
 </details>
 
 ### OnceLock and LazyLock: one-time initialization
@@ -1469,6 +1577,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s07_oncelock_lazylock`
+
 ### park and unpark
 
 `thread::park` blocks the current thread until its token is made available by `Thread::unpark`. An `unpark` that arrives first is not lost: the next `park` returns immediately. `park` may also return spuriously, so pair it with a real condition. It is the primitive under many custom synchronization types.
@@ -1493,6 +1603,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s07_park_unpark`
 
 ### Pitfalls
 
@@ -1571,7 +1683,9 @@ fn main() {
 
 **C.** Negative values are possible
 
-Right. Several threads can pass the check while the balance is still 100, and each then subtracts. In four runs of 200 rounds each, the lowest balance seen was -200, 0, -300 and -100. The fixed `withdraw` keeps one guard across check and update, and always ends at 0.
+Right. Several threads can pass the check while the balance is still 100, and each then subtracts. In runs of 200 rounds each, the lowest balance seen varied between 0 and -700, depending on timing. The fixed `withdraw` keeps one guard across check and update, and always ends at 0.
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s08_quiz_check_then_act`
 
 </details>
 
@@ -1607,7 +1721,9 @@ fn main() {
 }
 ```
 
-On our test machine this hung on all three runs (killed by `timeout`). Nothing in the types hints at the problem. The standard fix is a global lock order, for example by id:
+▶ Build only: `cargo build -p advanced-06-concurrency --example s08_lock_order_deadlock` (it usually hangs, so the checker only builds it; to watch it: `timeout 5 cargo run -p advanced-06-concurrency --example s08_lock_order_deadlock`)
+
+On a 4-core test machine it hung in every one of five runs (killed by `timeout`), but a lucky schedule can let it finish, which is exactly what makes deadlocks hard to test for. Nothing in the types hints at the problem. The standard fix is a global lock order, for example by id:
 
 ```rust
 use std::sync::Mutex;
@@ -1641,6 +1757,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-06-concurrency --example s08_lock_order_fixed`
+
 Other ways to deadlock in safe Rust: locking a mutex the current thread already holds (often via a scrutinee temporary, see Section 4), waiting on a channel whose last `Sender` you hold yourself, and joining a thread that is waiting for something only you can provide.
 
 ### Pitfalls
@@ -1654,11 +1772,18 @@ Other ways to deadlock in safe Rust: locking a mutex the current thread already 
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution. Every solution below compiles and passes its asserts.
+Ordered from warm-up to harder. The exercises are real code in this package. Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a function (Exercise 4 is a type) with a doc comment and a `todo!()` body. Check your work with:
+
+```sh
+cargo test -p advanced-06-concurrency                       # your code: fails until you replace every todo!()
+cargo test -p advanced-06-concurrency --features solutions  # the reference solutions in src/solutions.rs
+```
+
+The tests in [`tests/exercises.rs`](tests/exercises.rs) cover the cases below plus edge cases (zero workers, empty input, overflow). Try each exercise before opening the solution.
 
 ### 1. Partial sums with spawn [Level 1]
 
-Write `parallel_sum(n: u64, workers: u64) -> u64` that sums `1..=n` by splitting the range into `workers` pieces, summing each on its own `thread::spawn` thread, and adding the joined results. It must also work when `workers > n`.
+Write `parallel_sum(n: u64, workers: u64) -> u64` that sums `1..=n` by splitting the range into `workers` pieces, summing each on its own `thread::spawn` thread, and adding the joined results. It must also work when `workers > n` and when `n == 0`. It may panic when `workers == 0`.
 
 <details>
 <summary>Hint</summary>
@@ -1673,25 +1798,22 @@ Each closure needs owned bounds (`move`), because `spawn` requires `'static`. `d
 ```rust
 use std::thread;
 
-fn parallel_sum(n: u64, workers: u64) -> u64 {
+pub fn parallel_sum(n: u64, workers: u64) -> u64 {
+    assert!(workers > 0, "workers must be at least 1");
     let chunk = n.div_ceil(workers);
     let handles: Vec<_> = (0..workers)
         .map(|w| {
             let start = w * chunk + 1;
             let end = ((w + 1) * chunk).min(n);
+            // Each closure captures two u64 by value: Send + 'static.
             thread::spawn(move || (start..=end).sum::<u64>())
         })
         .collect();
     handles.into_iter().map(|h| h.join().unwrap()).sum()
 }
-
-fn main() {
-    assert_eq!(parallel_sum(1_000_000, 4), 500_000_500_000);
-    assert_eq!(parallel_sum(10, 3), 55);
-    assert_eq!(parallel_sum(5, 8), 15); // more workers than numbers
-    println!("{}", parallel_sum(1_000_000, 4));
-}
 ```
+
+▶ Checked by `cargo test -p advanced-06-concurrency --features solutions` ([src/solutions.rs](src/solutions.rs))
 
 Every closure captures only two `u64`s by value, so it is `Send + 'static`. Results come back through `join`, whose happens-before edge makes them visible, and no shared state is needed at all.
 
@@ -1699,7 +1821,7 @@ Every closure captures only two `u64`s by value, so it is `Send + 'static`. Resu
 
 ### 2. Parallel word count with scoped threads [Level 2]
 
-Write `word_count(lines: &[&str], workers: usize) -> HashMap<String, usize>` that counts lowercase words. Use `thread::scope` so the threads can borrow `lines`, give each thread its own `HashMap`, and merge at the end. Do not use `Mutex`.
+Write `word_count(lines: &[&str], workers: usize) -> HashMap<String, usize>` that counts lowercase words. Use `thread::scope` so the threads can borrow `lines`, give each thread its own `HashMap`, and merge at the end. Do not use `Mutex`. It may panic when `workers == 0`.
 
 <details>
 <summary>Hint</summary>
@@ -1715,7 +1837,8 @@ Write `word_count(lines: &[&str], workers: usize) -> HashMap<String, usize>` tha
 use std::collections::HashMap;
 use std::thread;
 
-fn word_count(lines: &[&str], workers: usize) -> HashMap<String, usize> {
+pub fn word_count(lines: &[&str], workers: usize) -> HashMap<String, usize> {
+    assert!(workers > 0, "workers must be at least 1");
     let chunk = lines.len().div_ceil(workers).max(1);
     thread::scope(|s| {
         let handles: Vec<_> = lines
@@ -1742,19 +1865,9 @@ fn word_count(lines: &[&str], workers: usize) -> HashMap<String, usize> {
         total
     })
 }
-
-fn main() {
-    let text = ["the cat sat", "The dog sat", "a cat and a dog", "THE END"];
-    let counts = word_count(&text, 3);
-    assert_eq!(counts["the"], 3);
-    assert_eq!(counts["cat"], 2);
-    assert_eq!(counts["a"], 2);
-    assert_eq!(counts["end"], 1);
-    assert_eq!(counts.values().sum::<usize>(), 13);
-    assert!(word_count(&[], 4).is_empty());
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-06-concurrency --features solutions` ([src/solutions.rs](src/solutions.rs))
 
 Each thread owns a private map, so there is no contention while counting; the only coordination is the join. The slices are borrowed for `'scope`, which `thread::scope` allows because it joins everything before returning.
 
@@ -1762,7 +1875,7 @@ Each thread owns a private map, so there is no contention while counting; the on
 
 ### 3. A two-stage pipeline with clean shutdown [Level 3]
 
-Build producer, parser and consumer stages connected by two channels. The producer sends strings; the parser turns valid numbers into their squares and counts rejects; the main thread collects the squares. `run_pipeline` must return `(squares, rejected)` and terminate without any explicit stop message.
+Build producer, parser and consumer stages connected by two channels. The producer sends strings; the parser turns valid numbers into their squares and counts rejects; the main thread collects the squares. `run_pipeline(inputs: Vec<&'static str>) -> (Vec<u64>, usize)` must return `(squares, rejected)` and terminate without any explicit stop message. A number whose square does not fit in a `u64` counts as rejected (the original solution used `n * n`, which panics in debug builds for inputs above 4294967295).
 
 <details>
 <summary>Hint</summary>
@@ -1778,7 +1891,7 @@ Shutdown should cascade: when the producer's sender drops, the parser's `for` lo
 use std::sync::mpsc;
 use std::thread;
 
-fn run_pipeline(inputs: Vec<&'static str>) -> (Vec<u64>, usize) {
+pub fn run_pipeline(inputs: Vec<&'static str>) -> (Vec<u64>, usize) {
     let (raw_tx, raw_rx) = mpsc::channel::<&str>();
     let (num_tx, num_rx) = mpsc::channel::<u64>();
 
@@ -1786,19 +1899,19 @@ fn run_pipeline(inputs: Vec<&'static str>) -> (Vec<u64>, usize) {
         for s in inputs {
             raw_tx.send(s).unwrap();
         }
-        // raw_tx dropped here: stage 2's loop will end
+        // raw_tx dropped here: the parser's loop will end
     });
 
     let parser = thread::spawn(move || {
         let mut rejected = 0;
         for s in raw_rx {
-            match s.trim().parse::<u64>() {
-                Ok(n) => num_tx.send(n * n).unwrap(),
-                Err(_) => rejected += 1,
+            match s.trim().parse::<u64>().ok().and_then(|n| n.checked_mul(n)) {
+                Some(sq) => num_tx.send(sq).unwrap(),
+                None => rejected += 1,
             }
         }
         rejected
-        // num_tx dropped here: the consumer's loop will end
+        // num_tx dropped here: the collector's loop will end
     });
 
     let squares: Vec<u64> = num_rx.iter().collect();
@@ -1806,19 +1919,11 @@ fn run_pipeline(inputs: Vec<&'static str>) -> (Vec<u64>, usize) {
     let rejected = parser.join().unwrap();
     (squares, rejected)
 }
-
-fn main() {
-    let (squares, rejected) = run_pipeline(vec!["1", " 2", "x", "3", "", "10"]);
-    assert_eq!(squares, [1, 4, 9, 100]); // one producer, one parser: order preserved
-    assert_eq!(rejected, 2);
-    let (empty, r) = run_pipeline(vec![]);
-    assert!(empty.is_empty());
-    assert_eq!(r, 0);
-    println!("{squares:?} rejected={rejected}");
-}
 ```
 
-Each channel has exactly one `Sender`, owned by the stage that feeds it, so disconnection flows downstream on its own. With one producer and one parser, order is preserved end to end, which the asserts check.
+▶ Checked by `cargo test -p advanced-06-concurrency --features solutions` ([src/solutions.rs](src/solutions.rs))
+
+Each channel has exactly one `Sender`, owned by the stage that feeds it, so disconnection flows downstream on its own. With one producer and one parser, order is preserved end to end, which the tests check.
 
 </details>
 
@@ -1849,8 +1954,9 @@ pub struct ThreadPool {
 }
 
 impl ThreadPool {
+    /// Start a pool with `size` workers. Panics if `size == 0`.
     pub fn new(size: usize) -> ThreadPool {
-        assert!(size > 0);
+        assert!(size > 0, "a pool needs at least one worker");
         let (sender, receiver) = mpsc::channel::<Job>();
         let receiver: Arc<Mutex<Receiver<Job>>> = Arc::new(Mutex::new(receiver));
         let workers = (0..size)
@@ -1858,21 +1964,27 @@ impl ThreadPool {
                 let receiver = Arc::clone(&receiver);
                 thread::Builder::new()
                     .name(format!("pool-{id}"))
-                    .spawn(move || loop {
-                        // The guard is a temporary: it is dropped at the end of
-                        // this statement, before the job runs.
-                        let msg = receiver.lock().unwrap().recv();
-                        match msg {
-                            Ok(job) => job(),
-                            Err(_) => break, // sender dropped: shut down
+                    .spawn(move || {
+                        loop {
+                            // The guard is a temporary: it is dropped at the end of
+                            // this statement, before the job runs.
+                            let msg = receiver.lock().unwrap().recv();
+                            match msg {
+                                Ok(job) => job(),
+                                Err(_) => break, // sender dropped: shut down
+                            }
                         }
                     })
                     .unwrap()
             })
             .collect();
-        ThreadPool { workers, sender: Some(sender) }
+        ThreadPool {
+            workers,
+            sender: Some(sender),
+        }
     }
 
+    /// Queue `f` to run on one of the workers.
     pub fn execute<F>(&self, f: F)
     where
         F: FnOnce() + Send + 'static,
@@ -1889,31 +2001,11 @@ impl Drop for ThreadPool {
         }
     }
 }
-
-fn main() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let done = Arc::new(AtomicUsize::new(0));
-    let (tx, rx) = mpsc::channel();
-    {
-        let pool = ThreadPool::new(4);
-        for i in 0..20u64 {
-            let done = Arc::clone(&done);
-            let tx = tx.clone();
-            pool.execute(move || {
-                tx.send(i * i).unwrap();
-                done.fetch_add(1, Ordering::Relaxed);
-            });
-        }
-    } // Drop waits for all 20 jobs and all 4 workers
-    drop(tx);
-    assert_eq!(done.load(Ordering::Relaxed), 20);
-    let total: u64 = rx.iter().sum();
-    assert_eq!(total, (0..20).map(|i| i * i).sum());
-    println!("all jobs ran, sum of squares = {total}");
-}
 ```
 
-`Receiver` is not `Sync`, so the `Mutex` is what makes it shareable. Taking the lock only for `recv` (the guard is a temporary dropped at the `;`) lets jobs run concurrently, unlike the `while let` version from Section 5. Dropping the sender disconnects the channel only after queued jobs are drained, and joining in `Drop` guarantees all 20 jobs ran before the assert.
+▶ Checked by `cargo test -p advanced-06-concurrency --features solutions` ([src/solutions.rs](src/solutions.rs))
+
+`Receiver` is not `Sync`, so the `Mutex` is what makes it shareable. Taking the lock only for `recv` (the guard is a temporary dropped at the `;`) lets jobs run concurrently, unlike the `while let` version from Section 5. Dropping the sender disconnects the channel only after queued jobs are drained, and joining in `Drop` guarantees all 20 jobs ran before the test's assert. The parallelism test starts four jobs that each wait until all four have started; they only finish in time if the pool really runs them at once.
 
 </details>
 
@@ -1921,7 +2013,7 @@ fn main() {
 
 ## Recap cheat sheet
 
-- **spawn:** `F: FnOnce() -> T + Send + 'static`, `T: Send + 'static`. `join` returns `Err(payload)` on panic; payloads are `&'static str` or `String`.
+- **spawn:** `F: FnOnce() -> T + Send + 'static`, `T: Send + 'static`. `join` returns `Err(payload)` on panic; `panic!` payloads are `&'static str` or `String`.
 - **scope:** borrow locals, automatic join, a panic in an unjoined thread makes `scope` panic.
 - **Send / Sync:** `T: Sync` iff `&T: Send`. Auto traits; opt out with `PhantomData<*const ()>`, opt in with `unsafe impl`.
 - **Locks:** guard lifetime is lock duration. Watch `match` and `while let` scrutinee temporaries; `if let` drops before `else` in edition 2024.
@@ -1966,6 +2058,8 @@ fn main() {
 **B.** `Err(TrySendError::Full(..))` then `Err(TrySendError::Disconnected(..))`
 
 Right. A zero-capacity channel has no buffer: `try_send` succeeds only if a receiver is blocked in `recv` at that moment, so the first call reports `Full`. After the receiver is dropped, the channel is disconnected, and the error says so (the value comes back inside either variant).
+
+▶ Run: `cargo run -p advanced-06-concurrency --example s10_quiz_rendezvous_try_send`
 
 </details>
 

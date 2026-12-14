@@ -2,7 +2,18 @@
 
 # Basic types, properly
 
-Integers, floats, `bool`, `char`, tuples, arrays and slices, plus the rules that bite: overflow, NaN, lossy casts and inference. Every snippet targets the 2021 edition and was checked with `rustc`; paste any of them into the [Rust Playground](https://play.rust-lang.org/) (wrap in `fn main() { … }` where needed).
+Integers, floats, `bool`, `char`, tuples, arrays and slices, plus the rules that bite: overflow, NaN, lossy casts and inference. Every snippet targets the 2024 edition and is checked against rustc 1.97 in this repo. You can also paste any of them into the [Rust Playground](https://play.rust-lang.org/) (wrap in `fn main() { … }` where needed).
+
+## How to use this lesson
+
+This lesson is a Cargo package, `basics-02-types`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s05_as_casts.rs`). Run one with `cargo run -p basics-02-types --example <name>`. Where the output is deterministic, the example carries an `// expect-stdout:` block that the checker compares with the real output, so the `// value` comments below are verified.
+- `snippets/`: every code block that is meant to fail is a standalone file whose header names the error rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `src/exercises.rs`: the practice problems at the end, as functions with `todo!()` bodies. Run `cargo test -p basics-02-types` to check your work. Reference solutions are in `src/solutions.rs` (`cargo test -p basics-02-types --features solutions`).
+- `cargo xtask check course/01-basics/02-types` (from the repo root) validates all of the above in one go.
+
+Each code block below is followed by a ▶ line that names the file backing it (for a quiz, that line is inside the answer). Overflow behaviour differs between debug and release builds: add `--release` to a `cargo run` to see the other side.
 
 **Sections:** [1 · Integers](#ints) · [2 · Overflow](#overflow) · [3 · Floats & NaN](#floats) · [4 · bool, char, str](#text) · [5 · Casting](#casts) · [6 · Tuples, arrays, slices](#compound) · [7 · Inference & turbofish](#inference) · [Exercises](#exercises) · [Cheat-sheet](#recap)
 
@@ -35,12 +46,15 @@ let perms = 0o755;          // 493  octal (note: 0o, not a leading 0)
 let red = 0xff;             // 255  hex
 let byte = b'A';            // 65   byte literal, type u8 only
 let e = 2.5e3_f32;          // 2500 a float with exponent and suffix
+println!("{mask} {perms} {red} {byte} {e}");   // 240 493 255 65 2500
 
 // Inference beats the default: i is used as an index, so it becomes usize.
 let v = [10, 20, 30];
 let i = 2;
 println!("{}", v[i]);          // 30
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s01_literals`
 
 > The `i32` default is a *fallback*, not a rule. An unsuffixed literal starts as a placeholder type `{integer}`; the compiler resolves it from how the value is used anywhere in the function, and falls back to `i32` only if nothing pins it down.
 
@@ -62,6 +76,8 @@ println!("{x}");
 
 Right. Literal size never drives inference. Nothing constrains `x`, so it falls back to `i32`, and the deny-by-default lint `overflowing_literals` rejects 3 000 000 000. Fix it with `let x: i64 = …` or the suffix `3_000_000_000u32`.
 
+▶ Must fail to compile: [snippets/s01_quiz_literal_out_of_range.rs](snippets/s01_quiz_literal_out_of_range.rs)
+
 </details>
 
 **Quiz:** What happens here?
@@ -81,11 +97,13 @@ let x = 2.pow(10);
 
 Right. Method lookup needs a concrete receiver type, and the `i32` fallback happens too late for that. Even `let x: i32 = 2.pow(10);` fails the same way, because the method is resolved on the receiver, not from the result. Write `2_i32.pow(10)`.
 
+▶ Must fail with E0689: [snippets/s01_quiz_pow_on_ambiguous.rs](snippets/s01_quiz_pow_on_ambiguous.rs)
+
 </details>
 
 ### Common pitfalls
 
-- **No implicit widening.** `a + b` with `a: i32`, `b: i64` is E0308 (mismatched types). Convert explicitly, preferably with `i64::from(a)` (see Section 5).
+- **No implicit widening.** `a + b` with `a: i32`, `b: i64` is E0308 (mismatched types), reported together with E0277 (``cannot add `i64` to `i32` ``). Convert explicitly, preferably with `i64::from(a)` (see Section 5).
 - **Unary minus on unsigned** is E0600: `-x` where `x: u32` doesn't compile.
 - **Precedence:** `-2i32.pow(2)` is `-(2.pow(2))` = `-4`, because method calls bind tighter than unary minus.
 - **Division truncates toward zero** and `%` takes the sign of the dividend: `-7 / 2 == -3`, `-5 % 3 == -2`. Use `rem_euclid` / `div_euclid` for a mathematical modulus: `(-5i32).rem_euclid(3) == 1`.
@@ -107,15 +125,17 @@ fn main() {
     let y = x + 1;
     println!("{y}");
 }
-// cargo run            -> panicked at src/main.rs:3:13: attempt to add with overflow
+// cargo run            -> thread 'main' panicked at src/main.rs:3:13: attempt to add with overflow
 // cargo run --release  -> 0
 ```
 
-> If the overflow is visible at compile time, e.g. `let x: u8 = 255 + 1;`, you don't get to run it at all: the deny-by-default lint `arithmetic_overflow` reports "this arithmetic operation will overflow". That's why the example above smuggles the value in through `args()`.
+▶ Run: `cargo run -p basics-02-types --example s02_overflow_debug_panics` (panics, as intended; add `--release` and it prints 0)
+
+> If the overflow is visible at compile time, e.g. `let x: u8 = 255 + 1;`, you don't get to run it at all: the deny-by-default lint `arithmetic_overflow` reports "this arithmetic operation will overflow" when you build or run it. That's why the example above smuggles the value in through `args()`. (This lint and `unconditional_panic` below run late in compilation, so `cargo check` does not report them; `cargo build` does.)
 
 ### Explicit overflow methods
 
-Every integer type has four families of methods (`add`, `sub`, `mul`, `div`, `rem`, `neg`, `pow`, `abs`, `shl`…). They behave the same in debug and release:
+Every integer type has four families of methods covering most operations (`add`, `sub`, `mul`, `div`, `rem`, `neg`, `pow`, `abs`, `shl`…). Not every family has every operation (there is no `saturating_shl` or `saturating_rem`, for example), and `neg`/`abs` variants exist only where they make sense. They behave the same in debug and release:
 
 | Family | Returns | On overflow | Use for |
 |---|---|---|---|
@@ -126,16 +146,18 @@ Every integer type has four families of methods (`add`, `sub`, `mul`, `div`, `re
 
 ```rust
 let x: u8 = 250;
-x.checked_add(5)        // Some(255)
-x.checked_add(10)       // None
-x.wrapping_add(10)      // 4
-x.saturating_add(10)    // 255
-x.overflowing_add(10)   // (4, true)
+println!("{:?}", x.checked_add(5));         // Some(255)
+println!("{:?}", x.checked_add(10));        // None
+println!("{}", x.wrapping_add(10));         // 4
+println!("{}", x.saturating_add(10));       // 255
+println!("{:?}", x.overflowing_add(10));    // (4, true)
 
-(-128i8).checked_abs()   // None: +128 doesn't fit in i8
-5u32.checked_div(0)     // None instead of a panic
-7u32.wrapping_mul(2_654_435_761) // 1401181143, a typical hash step
+println!("{:?}", (-128i8).checked_abs());   // None: +128 doesn't fit in i8
+println!("{:?}", 5u32.checked_div(0));      // None instead of a panic
+println!("{}", 7u32.wrapping_mul(2_654_435_761)); // 1401181143, a typical hash step
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s02_explicit_overflow_methods`
 
 For whole expressions of wrapping arithmetic, [`std::num::Wrapping<T>`](https://doc.rust-lang.org/std/num/struct.Wrapping.html) overloads the operators so you can write `a + b` instead of chains of `wrapping_add`.
 
@@ -156,6 +178,8 @@ println!("{total}");
 **C.** Panics: attempt to add with overflow
 
 Right. `Iterator::sum` uses ordinary `+`, so it inherits the profile's overflow behaviour: panic in debug, 44 in release. If you need a different policy, fold explicitly, e.g. `.fold(0u8, |a, &b| a.saturating_add(b))`, or sum into a wider type.
+
+▶ Run: `cargo run -p basics-02-types --example s02_quiz_sum_overflow` (panics in debug; prints 44 with `--release`)
 
 </details>
 
@@ -178,6 +202,8 @@ println!("{} {:?}", hp.saturating_sub(dmg), hp.checked_sub(dmg));
 
 Right. Saturating subtraction clamps at `u32::MIN` (0), and checked subtraction reports the overflow as `None`. The explicit methods are profile-independent, which is the whole point.
 
+▶ Run: `cargo run -p basics-02-types --example s02_quiz_saturating_vs_checked`
+
 </details>
 
 ### Common pitfalls
@@ -195,16 +221,18 @@ Right. Saturating subtraction clamps at `u32::MIN` (0), and checked subtraction 
 ```rust
 let x = 2.0;              // f64
 let y: f32 = 2.0;
-// let z: f64 = 1;       // E0308: expected f64, found integer (write 1.0)
+// let z: f64 = 1;       // E0308: expected `f64`, found integer (write 1.0)
 // let w = 5.0 / 2;      // E0277: cannot divide `{float}` by `{integer}`
 
-0.1 + 0.2              // 0.30000000000000004
-0.1 + 0.2 == 0.3       // false
-1.0 / 0.0              // inf  (no panic for floats)
-(-1.0f64).sqrt()      // NaN
--0.0 == 0.0            // true
-0.1_f32 as f64        // 0.10000000149011612: the f32 error becomes visible
+println!("{}", 0.1 + 0.2);          // 0.30000000000000004
+println!("{}", 0.1 + 0.2 == 0.3);   // false
+println!("{}", 1.0 / 0.0);          // inf  (no panic for floats)
+println!("{}", (-1.0f64).sqrt());   // NaN
+println!("{}", -0.0 == 0.0);        // true
+println!("{}", 0.1_f32 as f64);     // 0.10000000149011612: the f32 error becomes visible
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s03_float_basics`
 
 ### PartialEq vs Eq, PartialOrd vs Ord
 
@@ -212,19 +240,21 @@ IEEE-754 says `NaN` is not equal to anything, including itself. That breaks refl
 
 ```rust
 let n = f64::NAN;
-n == n                       // false
-n.is_nan()                   // true: the only reliable test
-n.partial_cmp(&1.0)          // None
-[1.0, f64::NAN].contains(&f64::NAN) // false
-f64::NAN.max(1.0)            // 1.0: min/max ignore a NaN operand
+println!("{}", n == n);                       // false
+println!("{}", n.is_nan());                   // true: the only reliable test
+println!("{:?}", n.partial_cmp(&1.0));        // None
+println!("{}", [1.0, f64::NAN].contains(&f64::NAN)); // false
+println!("{:?}", f64::NAN.max(1.0));          // 1.0: min/max ignore a NaN operand
 
 // v.sort();                        // E0277: the trait bound `f64: Ord` is not satisfied
-// HashSet::<f64>::new().insert(x)  // E0277: `f64: Eq` and `f64: Hash` not satisfied
+// HashSet::<f64>::new().insert(x)  // E0599: `insert` exists, but its trait bounds (f64: Eq + Hash) were not satisfied
 
 let mut v = vec![2.5, -1.0, f64::NAN, 9.0];
 v.sort_by(f64::total_cmp);        // IEEE totalOrder: positive NaN sorts last
 println!("{v:?}");                // [-1.0, 2.5, 9.0, NaN]
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s03_nan_and_ordering`
 
 **Quiz:** Does this compile?
 
@@ -243,6 +273,8 @@ v.sort();
 **B.** No: `{float}: Ord` is not satisfied
 
 Right. `sort` requires `T: Ord`, and no float type implements it, whether or not this particular vector contains a NaN. Use `v.sort_by(f64::total_cmp)`, or `sort_by(|a, b| a.partial_cmp(b).unwrap())` if a NaN should be a bug.
+
+▶ Must fail with E0277: [snippets/s03_quiz_sort_floats.rs](snippets/s03_quiz_sort_floats.rs)
 
 </details>
 
@@ -263,6 +295,8 @@ println!("{} {}", n == n, n != n);
 **B.** `false true`
 
 Right. Every comparison involving NaN is false except `!=`, which is true. That's IEEE-754, not a Rust quirk, and it's exactly why `f64` can't be `Eq`.
+
+▶ Run: `cargo run -p basics-02-types --example s03_quiz_nan_comparisons`
 
 </details>
 
@@ -289,16 +323,18 @@ let c = 'é';                 // char, 4 bytes in memory
 let crab = '🦀';              // still one char
 let b = b'a';                // u8 = 97 (ASCII only)
 let s = "a";                 // &str, not a char
-// let x: char = b'a';         // E0308: expected char, found u8
+// let x: char = b'a';         // E0308: expected `char`, found `u8`
 
-c.len_utf8()                  // 2: bytes it needs inside a UTF-8 string
-char::from_u32(0xD800)        // None: a surrogate isn't a scalar value
-char::from(65u8)             // 'A'  (From<u8> is lossless)
-char::try_from(0x1F980u32)    // Ok('🦀')
-'7'.to_digit(10)              // Some(7)
-'7' as u8                     // 55: the code point, not the digit
-('a'..='e').count()          // 5: chars form ranges
+println!("{}", c.len_utf8());                 // 2: bytes it needs inside a UTF-8 string
+println!("{:?}", char::from_u32(0xD800));     // None: a surrogate isn't a scalar value
+println!("{:?}", char::from(65u8));           // 'A'  (From<u8> is lossless)
+println!("{:?}", char::try_from(0x1F980u32)); // Ok('🦀')
+println!("{:?}", '7'.to_digit(10));           // Some(7)
+println!("{}", '7' as u8);                    // 55: the code point, not the digit
+println!("{}", ('a'..='e').count());          // 5: chars form ranges
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s04_char_basics`
 
 ### Strings, briefly
 
@@ -309,17 +345,21 @@ Text is UTF-8, so a string is a sequence of *bytes*, and one `char` takes 1 to 4
 
 ```rust
 let lit: &str = "héllo";
-lit.len()                 // 6: bytes, because é is 2 bytes
-lit.chars().count()       // 5: chars
+println!("{}", lit.len());            // 6: bytes, because é is 2 bytes
+println!("{}", lit.chars().count());  // 5: chars
 // lit[0]                 // E0277: the type `str` cannot be indexed by `{integer}`
-// &lit[0..2]             // panics: byte index 2 is not a char boundary (inside 'é')
+// &lit[0..2]             // panics: end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
 
 let mut owned: String = lit.to_string();  // or String::from(lit)
 owned.push_str("!");
 let view: &str = &owned;                 // deref coercion; or owned.as_str()
+println!("{view}");                       // héllo!
 let joined = owned + " world";            // String + &str works (consumes owned)
 // let bad = " world" + joined;           // E0369: cannot add `String` to `&str`
+println!("{joined}");                     // héllo! world
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s04_str_vs_string`
 
 **Quiz:** Predict the output:
 
@@ -337,6 +377,8 @@ println!("{}", 'A' as u8 + 1);
 **B.** `66`
 
 Right. `'A' as u8` is 65, and `65u8 + 1` is the `u8` 66, printed as a number. To get `'B'`, cast back: `('A' as u8 + 1) as char` (only `u8` may be cast to `char`).
+
+▶ Run: `cargo run -p basics-02-types --example s04_quiz_char_as_u8`
 
 </details>
 
@@ -358,7 +400,7 @@ Right. `len()` counts UTF-8 bytes and `ï` takes two. A `char` is 4 bytes only a
 ### Common pitfalls
 
 - Using `s.len()` as a character count, or slicing strings at arbitrary byte offsets. Use `char_indices()` to find safe boundaries.
-- Writing `c as u8` on a non-ASCII `char`: `'é' as u8` silently truncates the code point U+00E9 to 233, and `'🦀' as u8` to 128. Use `u8::try_from(c)` to get an error instead.
+- Writing `c as u8` on a non-ASCII `char`: `as` keeps only the low 8 bits of the code point, so `'🦀' as u8` (U+1F980) is 128, and `'é' as u8` is 233, which is its Latin-1 value, not a UTF-8 byte (é is `0xC3 0xA9` in UTF-8). `u8::try_from(c)` errors only for code points above U+00FF (it still gives `Ok(233)` for `'é'`), so if you need ASCII, check `c.is_ascii()`.
 - Taking `&String` parameters: it forces callers with a `&str` to allocate. Take `&str`.
 
 <a id="casts"></a>
@@ -374,22 +416,26 @@ Right. `len()` counts UTF-8 bytes and `ï` takes two. A `char` is 4 bytes only a
 - `bool` and `char` cast to any integer; only `u8` casts to `char` (E0604 otherwise).
 
 ```rust
-300i32 as u8          // 44         300 = 0x12C, low byte 0x2C
--1i32 as u32          // 4294967295 same bits, reinterpreted
-200u8 as i8           // -56
--1i8 as i32           // -1         sign-extended
--1i8 as u8 as i32     // 255        zero-extended after the u8 step
-(1u64 << 40) as u32   // 0          all set bits were above bit 31
+println!("{}", 300i32 as u8);          // 44         300 = 0x12C, low byte 0x2C
+println!("{}", -1i32 as u32);          // 4294967295 same bits, reinterpreted
+println!("{}", 200u8 as i8);           // -56
+println!("{}", -1i8 as i32);           // -1         sign-extended
+println!("{}", -1i8 as u8 as i32);     // 255        zero-extended after the u8 step
+println!("{}", (1u64 << 40) as u32);   // 0          all set bits were above bit 31
 
-3.99f64 as i32        // 3          toward zero, not rounded
-300.7f64 as u8        // 255        saturated
-(-1.5f64) as u8       // 0          saturated
-f64::NAN as i32       // 0
-16_777_217i32 as f32  // 16777216   f32 has a 24-bit significand
+println!("{}", 3.99f64 as i32);        // 3          toward zero, not rounded
+println!("{}", 300.7f64 as u8);        // 255        saturated
+println!("{}", (-1.5f64) as u8);       // 0          saturated
+println!("{}", f64::NAN as i32);       // 0
+println!("{}", 16_777_217i32 as f32);  // 16777216   f32 has a 24-bit significand
 
 let x: i32 = -5;
-x as usize             // 18446744073709551611 on 64-bit: a classic indexing bug
+println!("{}", x as usize);            // 18446744073709551611 on 64-bit: a classic indexing bug
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s05_as_casts`
+
+Note that `-1i32 as u32` means `(-1i32) as u32`: unary minus binds tighter than `as`.
 
 ### From / Into: lossless conversions
 
@@ -400,22 +446,32 @@ let a: u8 = 200;
 let wide = i64::from(7i32);  // explicit target type
 let w: u16 = a.into();       // target from the annotation
 let u = usize::from(5u16);  // ok: usize is at least 16 bits
-// usize::from(5u32)           // E0277: usize might be 16 bits on some targets
+// usize::from(5u32)           // E0277: the trait bound `usize: From<u32>` is not satisfied
+                               // (usize might be 16 bits on some targets)
+println!("{wide} {w} {u}");    // 7 200 5
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s05_from_into`
 
 ### TryFrom / TryInto: fallible conversions
 
-When a value might not fit, `TryFrom` returns a `Result`. In the 2021 edition, `TryFrom` and `TryInto` are in the prelude, so no `use` is needed.
+When a value might not fit, `TryFrom` returns a `Result`. `TryFrom` and `TryInto` are in the prelude since the 2021 edition (so also in 2024), so no `use` is needed.
 
 ```rust
-u8::try_from(200i32)            // Ok(200)
-u8::try_from(300i32)            // Err(TryFromIntError(PosOverflow))
-let r: Result<u8, _> = 1000u32.try_into();   // Err(...)
+println!("{:?}", u8::try_from(200i32));   // Ok(200)
+println!("{:?}", u8::try_from(300i32));   // Err(TryFromIntError(PosOverflow))
+let r: Result<u8, _> = 1000u32.try_into();
+println!("{r:?}");                        // Err(TryFromIntError(PosOverflow))
 
 fn to_index(i: i64) -> Option<usize> {
     usize::try_from(i).ok()     // negative or too big -> None
 }
+println!("{:?} {:?}", to_index(3), to_index(-1));   // Some(3) None
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s05_try_from`
+
+The `PosOverflow` you see is the `Debug` output of a private field; match on `Err(_)` and use the error's `Display` text, not that detail.
 
 > Rule of thumb: use `From`/`into` when widening, `TryFrom` when narrowing or changing sign, and reserve `as` for when you *want* truncation or wrapping (bit manipulation, hashing) or for float ↔ int where saturation is acceptable. Clippy's `cast_possible_truncation` and `cast_sign_loss` lints (in the `pedantic` group) can flag the rest.
 
@@ -451,6 +507,8 @@ println!("{} {} {}", (-1.5f64) as u8, 300.7f64 as u8, f64::NAN as i32);
 
 Right. Float → int casts truncate toward zero and saturate: −1.5 → −1 → clamped to 0; 300.7 → 300 → clamped to 255; NaN → 0.
 
+▶ Run: `cargo run -p basics-02-types --example s05_quiz_float_to_int`
+
 </details>
 
 **Quiz:** Does this compile?
@@ -471,6 +529,8 @@ let z: u8 = y.into();
 **B.** No: `u8: From<u32>` is not satisfied (line 3)
 
 Right. Line 2 widens and is fine. Line 3 narrows, and `From` is only implemented for conversions that are lossless for *every* value of the type, so it's E0277. Use `u8::try_from(y)` or `y.try_into()`.
+
+▶ Must fail with E0277: [snippets/s05_quiz_into_narrowing.rs](snippets/s05_quiz_into_narrowing.rs)
 
 </details>
 
@@ -496,13 +556,16 @@ println!("{} {:?}", t.2, t);   // three (1, 2.0, "three")
 
 let one = (5,);              // a 1-tuple: the trailing comma is required
 let not_a_tuple = (5);       // just a parenthesised i32 (rustc warns: unused_parens)
-(1, 'z') < (2, 'a')           // true: comparison is lexicographic
+println!("{}", (1, 'z') < (2, 'a'));   // true: comparison is lexicographic
 
 let u: () = ();              // unit: the empty tuple, size 0
 fn f() {}                     // same as fn f() -> ()
 let r = f();                  // r: ()
 let e = { 5; };               // a block ending in a statement has value ()
+println!("{:?} {:?} {}", r, e, std::mem::size_of::<()>());   // () () 0
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s06_tuples_and_unit`
 
 `()` is a real type with exactly one value. It's what functions "return" when they return nothing, what statements evaluate to, and it shows up in generics: `Result<(), E>` means "success carries no data", and a `HashMap<K, ()>` is effectively a set.
 
@@ -518,7 +581,10 @@ const N: usize = 3;
 let sevens = [7u8; N];         // the length must be a constant
 // let n = 3; let bad = [0; n];  // E0435: attempt to use a non-constant value in a constant
 // let short: [i32; 3] = [1, 2]; // E0308: expected an array with a size of 3, found one with a size of 2
+println!("{a:?} {zeros:?} {grid:?} {sevens:?}");   // [1, 2, 3] [0, 0, 0, 0, 0] [[0, 0, 0], [0, 0, 0]] [7, 7, 7]
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s06_arrays`
 
 ### Slices: `&[T]`
 
@@ -531,24 +597,29 @@ fn sum(xs: &[i32]) -> i32 {
 
 let arr = [1, 2, 3, 4, 5];
 let v = vec![4, 5];
-sum(&arr);          // 15  &[i32; 5] coerces to &[i32]
-sum(&v);            // 9   &Vec<i32> coerces too
-sum(&arr[1..4]);    // 9   indices 1, 2, 3 -> 2 + 3 + 4 (end excluded)
+println!("{}", sum(&arr));          // 15  &[i32; 5] coerces to &[i32]
+println!("{}", sum(&v));            // 9   &Vec<i32> coerces too
+println!("{}", sum(&arr[1..4]));    // 9   indices 1, 2, 3 -> 2 + 3 + 4 (end excluded)
 
 let s: &[i32] = &arr[..];
 let back: [i32; 5] = s.try_into().unwrap();  // slice -> array: checked length
+println!("{back:?}");                        // [1, 2, 3, 4, 5]
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s06_slices`
 
 ### Bounds checking
 
-Every `[]` index is checked. If the index is out of range at run time, the program panics with `index out of bounds: the len is 3 but the index is 3`; it never reads past the end. If the compiler can see the bad index at compile time, the deny-by-default lint `unconditional_panic` turns it into an error. For indices that may legitimately be out of range, use `get`, which returns an `Option`. The optimiser removes checks it can prove redundant, e.g. inside `for x in &arr`, so prefer iterators over index loops.
+Every `[]` index is checked. If the index is out of range at run time, the program panics with `index out of bounds: the len is 3 but the index is 3`; it never reads past the end. If the compiler can see the bad index at compile time, the deny-by-default lint `unconditional_panic` turns it into an error (in `cargo build`/`cargo run`, not in `cargo check`). For indices that may legitimately be out of range, use `get`, which returns an `Option`. The optimiser removes checks it can prove redundant, e.g. inside `for x in &arr`, so prefer iterators over index loops.
 
 ```rust
 let a = [10, 20, 30];
-a.get(0)      // Some(10)
-a.get(10)     // None
-// a[5]       // error: this operation will panic at runtime (index out of bounds)
+println!("{:?}", a.get(0));    // Some(10)
+println!("{:?}", a.get(10));   // None
+// a[5]       // error: this operation will panic at runtime (index out of bounds: the length is 3 but the index is 5)
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s06_get_vs_index`
 
 **Quiz:** Predict the output:
 
@@ -570,6 +641,8 @@ println!("{a:?} {b:?}");
 
 Right. `[i32; 3]` is `Copy` because `i32` is, so `let b = a` copies all three elements. Arrays are values, not references; for big arrays that copy is real work.
 
+▶ Run: `cargo run -p basics-02-types --example s06_quiz_array_copy`
+
 </details>
 
 **Quiz:** What happens?
@@ -589,7 +662,9 @@ println!("{}", a[i]);
 
 **B.** Compile error: this operation will panic at runtime
 
-Right. `i` is a plain constant binding, so const propagation sees index 7 into a length-3 array and the deny-by-default lint `unconditional_panic` rejects it. Make the index depend on runtime input and you get the runtime panic instead.
+Right. `i` is a plain constant binding, so const propagation sees index 7 into a length-3 array and the deny-by-default lint `unconditional_panic` rejects it: `error: this operation will panic at runtime` (`index out of bounds: the length is 3 but the index is 7`). Make the index depend on runtime input and you get the runtime panic instead. One surprise: `cargo check` accepts this program, because the lint runs only in a full build.
+
+▶ Must fail to compile in a full build (`cargo check` accepts it): checked by [tests/lint_unconditional_panic.rs](tests/lint_unconditional_panic.rs) (`cargo test -p basics-02-types --test lint_unconditional_panic`)
 
 </details>
 
@@ -626,7 +701,10 @@ let y: u64 = x + 1;      // ...this line makes x a u64
 
 let mut v = Vec::new();  // Vec<?>
 v.push('a');           // now Vec<char>
+println!("{y} {v:?}");  // 6 ['a']
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s07_backward_inference`
 
 ### When inference needs help
 
@@ -645,7 +723,10 @@ let v = (1..=4).collect::<Vec<_>>();     // _ = "infer this part": Vec<i32>
 fn takes_u8(x: u8) {}
 let m = "7".parse().unwrap();
 takes_u8(m);                                // m: u8
+println!("{n} {total} {v:?} {m}");          // 42 6 [1, 2, 3, 4] 7
 ```
+
+▶ Run: `cargo run -p basics-02-types --example s07_three_ways_to_annotate`
 
 The turbofish also appears on types in expression position, because there `Vec<i32>::new()` would parse as comparisons: rustc reports "comparison operators cannot be chained". Write `Vec::<i32>::new()`, or more idiomatically annotate the binding: `let v: Vec<i32> = Vec::new();`
 
@@ -669,6 +750,8 @@ println!("{n}");
 
 Right. `parse` is generic over any `F: FromStr`, and printing only requires `Display`, which dozens of types satisfy. The `i32` fallback applies to integer *literals*, not to generic parameters. Fix it with `parse::<i32>()` or `let n: i32`.
 
+▶ Must fail with E0284: [snippets/s07_quiz_parse_needs_type.rs](snippets/s07_quiz_parse_needs_type.rs)
+
 </details>
 
 **Quiz:** After this code, what is the type of `x`?
@@ -689,6 +772,8 @@ let y: u64 = x + 1;
 
 Right. When line 1 is checked, `x` is still an unresolved `{integer}`; line 2 requires `x + 1` to be `u64`, which pins `x` to `u64`. The `i32` fallback never kicks in.
 
+▶ Run: `cargo run -p basics-02-types --example s07_quiz_later_use_pins_type` (the example also prints the type of `x` with `std::any::type_name_of_val`)
+
 </details>
 
 ### Common pitfalls
@@ -701,7 +786,15 @@ Right. When line 1 is checked, `x` is still an unresolved `{integer}`; line 2 re
 
 ## Practice, easy to harder
 
-Write each one in the [Playground](https://play.rust-lang.org/), check it in both Debug and Release mode where overflow matters, then compare with the solution.
+The exercises are real code in this package. Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a function with a doc comment and a `todo!()` body. Check your work with:
+
+```sh
+cargo test -p basics-02-types                       # your code: fails until you replace every todo!()
+cargo test -p basics-02-types --release             # same tests with overflow checks off
+cargo test -p basics-02-types --features solutions  # the reference solutions in src/solutions.rs
+```
+
+Where overflow matters, the solution must pass in both debug and release. Try each one before opening the solution.
 
 ### 1 · Easy: fix the mixed arithmetic
 
@@ -710,9 +803,13 @@ This doesn't compile. Make it compile *without* `as`, so that the sum is compute
 ```rust
 let a: u8 = 200;
 let b: u32 = 1000;
-let c = a + b;      // E0308
+let c = a + b;      // E0308 (and E0277: cannot add `u32` to `u8`)
 let d: u8 = c;
 ```
+
+▶ Must fail with E0308: [snippets/s08_ex1_mixed_arithmetic.rs](snippets/s08_ex1_mixed_arithmetic.rs)
+
+In `src/exercises.rs` this is `fn mixed_sum(a: u8, b: u32) -> (u32, Result<u8, TryFromIntError>)`, returning `c` and `d`.
 
 <details>
 <summary>Hint</summary>
@@ -725,13 +822,16 @@ Widen `a` losslessly with `From`, then narrow with `TryFrom`, which returns a `R
 <summary>Show solution</summary>
 
 ```rust
-let a: u8 = 200;
-let b: u32 = 1000;
-let c = u32::from(a) + b;     // 1200
-let d = u8::try_from(c);      // Err(TryFromIntError(PosOverflow))
-println!("{c} {d:?}");
-// For comparison, c as u8 would silently give 176 (1200 mod 256).
+pub fn mixed_sum(a: u8, b: u32) -> (u32, Result<u8, TryFromIntError>) {
+    let c = u32::from(a) + b; // lossless widening
+    let d = u8::try_from(c); // Err when c > 255; `c as u8` would silently truncate
+    (c, d)
+}
 ```
+
+▶ Checked by `cargo test -p basics-02-types --features solutions` ([src/solutions.rs](src/solutions.rs)).
+
+`mixed_sum(200, 1000)` returns `(1200, Err(TryFromIntError(PosOverflow)))`. For comparison, `1200u32 as u8` would silently give 176 (1200 mod 256).
 
 </details>
 
@@ -750,12 +850,16 @@ Write `fn percent(part: u32, whole: u32) -> Option<u8>` returning `part * 100 / 
 <summary>Show solution</summary>
 
 ```rust
-fn percent(part: u32, whole: u32) -> Option<u8> {
-    let scaled = part.checked_mul(100)?;   // None on overflow
-    let p = scaled.checked_div(whole)?;    // None when whole == 0
-    u8::try_from(p).ok()                  // None when p > 255
+pub fn percent(part: u32, whole: u32) -> Option<u8> {
+    let scaled = part.checked_mul(100)?; // None on overflow
+    let p = scaled.checked_div(whole)?; // None when whole == 0
+    u8::try_from(p).ok() // None when p > 255
 }
 ```
+
+▶ Checked by `cargo test -p basics-02-types --features solutions` ([src/solutions.rs](src/solutions.rs)).
+
+Note the consequence of checking the multiplication first: `percent(42_949_673, 42_949_673)` is `None` even though the ratio is 100%, because `42_949_673 * 100` overflows `u32`. The tests pin that behaviour down.
 
 </details>
 
@@ -766,7 +870,7 @@ Write `fn digit_sum(s: &str) -> u32` that adds up the ASCII digits in a string a
 <details>
 <summary>Hint</summary>
 
-`char::to_digit(10)` returns `Option<u32>` and only accepts ASCII 0–9. For bytes, `u8::is_ascii_digit` and `b - b'0'` do the job; widen the result with `u32::from` before summing so the total can't overflow a `u8`.
+`char::to_digit(10)` returns `Option<u32>` and only accepts ASCII 0 to 9. For bytes, `u8::is_ascii_digit` and `b - b'0'` do the job; widen the result with `u32::from` before summing so the total can't overflow a `u8`.
 
 </details>
 
@@ -774,19 +878,21 @@ Write `fn digit_sum(s: &str) -> u32` that adds up the ASCII digits in a string a
 <summary>Show solution</summary>
 
 ```rust
-fn digit_sum(s: &str) -> u32 {
+pub fn digit_sum(s: &str) -> u32 {
     s.chars().filter_map(|c| c.to_digit(10)).sum()
 }
 
-fn digit_sum_bytes(s: &str) -> u32 {
+pub fn digit_sum_bytes(s: &str) -> u32 {
+    // Byte iteration is safe here: in UTF-8, bytes 0x30..=0x39 only ever mean ASCII
+    // digits, because every byte of a multi-byte character is >= 0x80.
     s.bytes()
         .filter(u8::is_ascii_digit)
         .map(|b| u32::from(b - b'0'))
         .sum()
 }
-// Byte iteration is safe here: in UTF-8, bytes 0x30..=0x39 only ever mean ASCII digits,
-// because every byte of a multi-byte character is >= 0x80.
 ```
+
+▶ Checked by `cargo test -p basics-02-types --features solutions` ([src/solutions.rs](src/solutions.rs)).
 
 </details>
 
@@ -805,7 +911,7 @@ You can't sort the input slice (it's borrowed immutably), and you can't call `so
 <summary>Show solution</summary>
 
 ```rust
-fn median(xs: &[f64]) -> Option<f64> {
+pub fn median(xs: &[f64]) -> Option<f64> {
     let mut v: Vec<f64> = xs.iter().copied().filter(|x| !x.is_nan()).collect();
     if v.is_empty() {
         return None;
@@ -815,10 +921,12 @@ fn median(xs: &[f64]) -> Option<f64> {
     if v.len() % 2 == 1 {
         Some(v[mid])
     } else {
-        Some((v[mid - 1] + v[mid]) / 2.0)   // mid >= 1 here, so no underflow
+        Some((v[mid - 1] + v[mid]) / 2.0) // mid >= 1 here, so no underflow
     }
 }
 ```
+
+▶ Checked by `cargo test -p basics-02-types --features solutions` ([src/solutions.rs](src/solutions.rs)).
 
 </details>
 
@@ -836,7 +944,7 @@ fn median(xs: &[f64]) -> Option<f64> {
 | bool / char | No truthiness. `char` = 4-byte Unicode scalar value; `u8` is a byte; only `u8 as char` is allowed. |
 | Strings | `&str` borrowed UTF-8 view, `String` owned buffer. `len()` is bytes; no integer indexing. |
 | `as` | Never fails: int narrowing truncates, sign changes reinterpret, float → int saturates (NaN → 0). |
-| From / TryFrom | `From`/`into` for lossless widening; `TryFrom`/`try_into` returns `Result` for narrowing. Both in the 2021 prelude. |
+| From / TryFrom | `From`/`into` for lossless widening; `TryFrom`/`try_into` returns `Result` for narrowing. Both in the prelude (2021 edition and later). |
 | Tuples / unit | `t.0`, destructuring, `(x,)` for 1-tuples; `()` is the zero-sized "nothing" value. |
 | Arrays / slices | `[T; N]`: length in the type, `Copy` if `T` is. `&[T]`: pointer + length, accept it in APIs. |
 | Inference | Function-local, flows in both directions. Help it with `let x: T`, turbofish `::<T>`, or `_` for partial types. |

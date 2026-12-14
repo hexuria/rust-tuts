@@ -1,0 +1,13 @@
+[package]
+name = "advanced-00-overview"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Advanced Rust"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-00-overview --features solutions
+solutions = []
+
+[dependencies]
+tokio = { workspace = true }

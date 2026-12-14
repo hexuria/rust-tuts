@@ -1,0 +1,12 @@
+[package]
+name = "patterns-01-newtype"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Newtype"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-01-newtype --features solutions
+solutions = []
+
+[dependencies]

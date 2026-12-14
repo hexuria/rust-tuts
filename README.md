@@ -1,47 +1,119 @@
 # Rust Tutorials
 
-A three-part Rust course: the basics, advanced Rust, and idiomatic design patterns. Each lesson is a deep dive with code, "predict what happens" quizzes (answers are folded under **Answer**), four graded exercises with hints and solutions, and a cheat sheet.
+A three-part Rust course, from first bindings to idiomatic design patterns, where every code block is real code. Each lesson is a Cargo package: the lesson text is its `README.md`, every code sample that runs is an example you can `cargo run`, every sample that is meant to fail to compile is a snippet that the checker compiles to prove it fails with the stated error, and the graded exercises are functions you fill in and test with `cargo test`.
+
+Everything is checked in CI on Rust 1.97.0, edition 2024.
+
+## Quick start
+
+```sh
+# 1. Install Rust with rustup (https://rustup.rs). The repo pins its toolchain in
+#    rust-toolchain.toml, so rustup installs 1.97.0 with rustfmt and clippy on first use.
+git clone https://github.com/hexuria/rust-tuts
+cd rust-tuts
+
+# 2. Read the first lesson, then run one of its examples
+cargo run -p basics-01-variables --example s02_mut_reassign_and_push
+
+# 3. Do its exercises in course/01-basics/01-variables/src/exercises.rs, then
+cargo test -p basics-01-variables
+```
+
+## How a lesson works
+
+```text
+course/01-basics/01-variables/
+├── README.md          the lesson: explanations, quizzes (answers folded), exercises, cheat sheet
+├── examples/          every runnable code block, named by section: cargo run -p <pkg> --example <name>
+├── snippets/          every code block that must NOT compile, with the error it must produce
+├── src/exercises.rs   the graded exercises: todo!() stubs for you to fill in
+├── src/solutions.rs   reference solutions (no peeking until you try)
+└── tests/             tests for the exercises: cargo test -p <pkg>
+```
+
+1. Read the `README.md` top to bottom. Under each code block a ▶ line names the file behind it.
+2. Run the examples as you go and change them. Try predicting the output first.
+3. For a quiz, decide on your answer before opening **Answer**.
+4. Do the exercises in `src/exercises.rs` and run `cargo test -p <pkg>` until it passes. Use the hints in the README. Compare with `src/solutions.rs` afterwards; `cargo test -p <pkg> --features solutions` runs the same tests against the reference solutions.
+5. Read the cheat sheet at the end, then move to the next lesson.
+
+Each part also has an overview page with a short version of every lesson (one idea, one sample, one quiz, one exercise). Use it as a map before the deep dives, or as a review afterwards.
 
 ## Learning path
 
-Work through the parts in order. Each part has an overview page with a short version of every lesson, then one deep dive per lesson.
+Work through the parts in order: later lessons assume earlier ones.
 
 ### [Part 1: Rust Basics](course/01-basics/README.md)
 
-1. [Variables, mutability, shadowing and constants](course/01-basics/01-variables/README.md)
-2. [Basic types, properly](course/01-basics/02-types/README.md)
-3. [Functions and expressions](course/01-basics/03-functions/README.md)
-4. [Control flow, properly](course/01-basics/04-control-flow/README.md)
-5. [Ownership, properly](course/01-basics/05-ownership/README.md)
-6. [Borrowing and references](course/01-basics/06-borrowing/README.md)
-7. [Structs, enums and pattern matching](course/01-basics/07-structs-enums/README.md)
-8. [Option, Result and error handling](course/01-basics/08-errors/README.md)
+Bindings, types, functions, control flow, ownership, borrowing, structs and enums, error handling.
+
+| # | Lesson | Package |
+|---|---|---|
+| 1 | [Variables, mutability, shadowing and constants](course/01-basics/01-variables/README.md) | `basics-01-variables` |
+| 2 | [Basic types, properly](course/01-basics/02-types/README.md) | `basics-02-types` |
+| 3 | [Functions and expressions](course/01-basics/03-functions/README.md) | `basics-03-functions` |
+| 4 | [Control flow, properly](course/01-basics/04-control-flow/README.md) | `basics-04-control-flow` |
+| 5 | [Ownership, properly](course/01-basics/05-ownership/README.md) | `basics-05-ownership` |
+| 6 | [Borrowing and references](course/01-basics/06-borrowing/README.md) | `basics-06-borrowing` |
+| 7 | [Structs, enums and pattern matching](course/01-basics/07-structs-enums/README.md) | `basics-07-structs-enums` |
+| 8 | [Option, Result and error handling](course/01-basics/08-errors/README.md) | `basics-08-errors` |
 
 ### [Part 2: Advanced Rust](course/02-advanced/README.md)
 
-1. [Lifetimes in depth](course/02-advanced/01-lifetimes/README.md)
-2. [Traits and generics, all the way down](course/02-advanced/02-traits-generics/README.md)
-3. [Trait objects and dynamic dispatch](course/02-advanced/03-trait-objects/README.md)
-4. [Closures and iterators, from the inside](course/02-advanced/04-closures-iterators/README.md)
-5. [Smart pointers and interior mutability](course/02-advanced/05-smart-pointers/README.md)
-6. [Fearless concurrency](course/02-advanced/06-concurrency/README.md)
-7. [Async Rust, from poll to production](course/02-advanced/07-async/README.md)
-8. [Macros: from macro\_rules to derive](course/02-advanced/08-macros/README.md)
-9. [Unsafe Rust and FFI](course/02-advanced/09-unsafe-ffi/README.md)
+Lifetimes, traits and generics, trait objects, closures and iterators, smart pointers, concurrency, async with tokio, macros, unsafe and FFI.
+
+| # | Lesson | Package |
+|---|---|---|
+| 1 | [Lifetimes in depth](course/02-advanced/01-lifetimes/README.md) | `advanced-01-lifetimes` |
+| 2 | [Traits and generics, all the way down](course/02-advanced/02-traits-generics/README.md) | `advanced-02-traits-generics` |
+| 3 | [Trait objects and dynamic dispatch](course/02-advanced/03-trait-objects/README.md) | `advanced-03-trait-objects` |
+| 4 | [Closures and iterators, from the inside](course/02-advanced/04-closures-iterators/README.md) | `advanced-04-closures-iterators` |
+| 5 | [Smart pointers and interior mutability](course/02-advanced/05-smart-pointers/README.md) | `advanced-05-smart-pointers` |
+| 6 | [Fearless concurrency](course/02-advanced/06-concurrency/README.md) | `advanced-06-concurrency` |
+| 7 | [Async Rust, from poll to production](course/02-advanced/07-async/README.md) | `advanced-07-async` |
+| 8 | [Macros: from macro_rules to derive](course/02-advanced/08-macros/README.md) | `advanced-08-macros` |
+| 9 | [Unsafe Rust and FFI](course/02-advanced/09-unsafe-ffi/README.md) | `advanced-09-unsafe-ffi` |
 
 ### [Part 3: Rust Design Patterns](course/03-patterns/README.md)
 
-1. [Newtype](course/03-patterns/01-newtype/README.md)
-2. [Builder](course/03-patterns/02-builder/README.md)
-3. [Typestate](course/03-patterns/03-typestate/README.md)
-4. [RAII and guards](course/03-patterns/04-raii/README.md)
-5. [Strategy: traits, closures and enums](course/03-patterns/05-strategy/README.md)
-6. [State machines](course/03-patterns/06-state/README.md)
-7. [Command and undo](course/03-patterns/07-command/README.md)
-8. [Observer: callbacks, Weak and channels](course/03-patterns/08-observer/README.md)
-9. [Visitor and enum dispatch](course/03-patterns/09-visitor/README.md)
-10. [Extension and sealed traits](course/03-patterns/10-extension/README.md)
+Newtype, builder, typestate, RAII, strategy, state machines, command, observer, visitor, extension and sealed traits.
 
-## Status
+| # | Lesson | Package |
+|---|---|---|
+| 1 | [Newtype](course/03-patterns/01-newtype/README.md) | `patterns-01-newtype` |
+| 2 | [Builder](course/03-patterns/02-builder/README.md) | `patterns-02-builder` |
+| 3 | [Typestate](course/03-patterns/03-typestate/README.md) | `patterns-03-typestate` |
+| 4 | [RAII and guards](course/03-patterns/04-raii/README.md) | `patterns-04-raii` |
+| 5 | [Strategy: traits, closures and enums](course/03-patterns/05-strategy/README.md) | `patterns-05-strategy` |
+| 6 | [State machines](course/03-patterns/06-state/README.md) | `patterns-06-state` |
+| 7 | [Command and undo](course/03-patterns/07-command/README.md) | `patterns-07-command` |
+| 8 | [Observer: callbacks, Weak and channels](course/03-patterns/08-observer/README.md) | `patterns-08-observer` |
+| 9 | [Visitor and enum dispatch](course/03-patterns/09-visitor/README.md) | `patterns-09-visitor` |
+| 10 | [Extension and sealed traits](course/03-patterns/10-extension/README.md) | `patterns-10-extension` |
 
-This is the first export of the interactive pages to markdown. The next step turns every lesson into a runnable Cargo crate with its examples, exercises and tests, checked in CI.
+## Commands
+
+| What | Command |
+|---|---|
+| List all lesson packages | `cargo xtask list` |
+| Run an example | `cargo run -p <pkg> --example <name>` |
+| Check your exercise answers | `cargo test -p <pkg>` |
+| Run the tests against the reference solutions | `cargo test -p <pkg> --features solutions` |
+| Validate one lesson (examples, snippets, solutions) | `cargo xtask check course/<part>/<lesson>` |
+| Validate the whole course (what CI runs) | `cargo xtask check` |
+| See a snippet's real compiler error | `rustc --edition 2024 course/<part>/<lesson>/snippets/<name>.rs` |
+
+The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; everything else uses only the standard library. The unsafe/FFI lesson has two C interop demos in `course/02-advanced/09-unsafe-ffi/c/` (`sh course/02-advanced/09-unsafe-ffi/c/run.sh`, needs a C compiler).
+
+## How the course is validated
+
+`cargo xtask check` (source in [`xtask/`](xtask/src/main.rs)) does, for every lesson package:
+
+- builds the package, its examples and tests with the reference solutions;
+- runs every example and checks it exits cleanly, or panics or exits with the code it declares, and compares its stdout with the `// expect-stdout:` block when it has one;
+- compiles every snippet with rustc and checks it fails with the declared error code (or warns with the declared text);
+- runs the package's tests against the reference solutions.
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also checks that the exercise stubs compile, runs clippy with warnings denied on the lesson libraries and tests, and runs the C interop demos.
+
+To set up a machine or an AI agent to validate (and improve) the course, follow [SETUP.md](SETUP.md). To add or change a lesson, see [CONTRIBUTING.md](CONTRIBUTING.md).

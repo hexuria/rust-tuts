@@ -2,7 +2,18 @@
 
 # Variables, mutability, shadowing and constants
 
-How Rust bindings actually work: what `let`, `mut`, shadowing, `const` and `static` each promise, and how to read the compiler errors when you break those promises. Every snippet targets the 2021 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+How Rust bindings actually work: what `let`, `mut`, shadowing, `const` and `static` each promise, and how to read the compiler errors when you break those promises. Every snippet targets the 2024 edition and is checked against rustc 1.97 in this repo. You can also paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+
+## How to use this lesson
+
+This lesson is a Cargo package, `basics-01-variables`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s03_shadowing_in_block.rs`). Run one with `cargo run -p basics-01-variables --example <name>`. Examples whose output is deterministic carry an `// expect-stdout:` block that the checker compares with the real output.
+- `snippets/`: every code block that is meant to fail (or warn) is a standalone file whose header names the error rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `src/exercises.rs`: the exercises from the last section, as functions with `todo!()` bodies. Run `cargo test -p basics-01-variables` to check your work. Reference solutions are in `src/solutions.rs` (`cargo test -p basics-01-variables --features solutions`).
+- `cargo xtask check course/01-basics/01-variables` (from the repo root) validates all of the above in one go.
+
+Each code block below is followed by a ▶ line that names the file backing it (for a quiz, that line is inside the answer).
 
 **Sections:** [1 · let & immutability](#let) · [2 · mut](#mut) · [3 · Shadowing](#shadow) · [4 · Scope & blocks](#scope) · [5 · Type annotations](#types) · [6 · Destructuring](#destructure) · [7 · const vs static](#const) · [8 · Naming & _](#naming) · [9 · Exercises & recap](#practice)
 
@@ -20,13 +31,16 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0384: [snippets/s01_assign_immutable.rs](snippets/s01_assign_immutable.rs)
+
 Immutability is not only about reassignment. Calling a method that takes `&mut self` needs a mutable borrow, and an immutable binding refuses that too, with a *different* error code:
 
 ```rust
 let s = String::from("a");
-s.push('b');          // error[E0596]: cannot borrow `s` as mutable,
-                      //               as it is not declared as mutable
+s.push('b');          // error[E0596]: cannot borrow `s` as mutable, as it is not declared as mutable
 ```
+
+▶ Must fail with E0596: [snippets/s01_mut_method_on_immutable.rs](snippets/s01_mut_method_on_immutable.rs)
 
 ### Why immutable by default?
 
@@ -57,6 +71,8 @@ fn main() {
 
 Right. `Vec::push` takes `&mut self`, so the call needs a mutable borrow of `v`, which an immutable binding can't provide. E0384 is reserved for assignment (`=`, `+=` and friends). The fix is `let mut v = Vec::new();`.
 
+▶ Must fail with E0596: [snippets/s01_quiz_vec_push.rs](snippets/s01_quiz_vec_push.rs)
+
 </details>
 
 > **Pitfall:** `x += 1` on an immutable binding is also E0384, not a separate "compound assignment" error. Reading the code tells you which one you'll get: an assignment operator gives E0384, a `&mut` borrow (explicit or via a method call) gives E0596.
@@ -77,6 +93,8 @@ names.push("Ferris");     // &mut borrow through the binding
 println!("{count} {names:?}");   // 10 ["Ferris"]
 ```
 
+▶ Run: `cargo run -p basics-01-variables --example s02_mut_reassign_and_push`
+
 ### `mut` belongs to the binding, not the value
 
 Because mutability is a property of the name, moving a value into a new `mut` binding makes it mutable there. Conversely, you can "freeze" a value by rebinding it immutably once you're done building it:
@@ -93,6 +111,8 @@ let v = v;                // freeze: from here on v is immutable
 println!("{t} {v:?}");    // hi! [1, 2]
 ```
 
+▶ Run: `cargo run -p basics-01-variables --example s02_move_into_mut_and_freeze`
+
 ### `let mut x` vs `&mut x` vs `mut` in patterns
 
 - `let mut x = ...`: the binding `x` can be reassigned and mutably borrowed.
@@ -101,9 +121,10 @@ println!("{t} {v:?}");    // hi! [1, 2]
 
 ```rust
 let x = 5;
-let y = &mut x;           // error[E0596]: cannot borrow `x` as mutable,
-                         //               as it is not declared as mutable
+let y = &mut x;           // error[E0596]: cannot borrow `x` as mutable, as it is not declared as mutable
 ```
+
+▶ Must fail with E0596: [snippets/s02_mut_borrow_of_immutable.rs](snippets/s02_mut_borrow_of_immutable.rs)
 
 **Quiz:** Does this compile, and what does it print?
 
@@ -125,6 +146,8 @@ println!("{t}");
 
 Right. Ownership moved from `s` to `t`, and `t` is a mutable binding, so `push` is allowed. Mutability is a property of the path you access a value through, not of the value. (`s` is unusable afterwards because it was moved.)
 
+▶ Run: `cargo run -p basics-01-variables --example s02_quiz_move_into_mut`
+
 </details>
 
 > **Pitfalls:** an unnecessary `mut` triggers `warning: variable does not need to be mutable` (lint `unused_mut`); take it seriously, because it usually means your mental model of the code is off. And `mut` never lets you change a binding's type: `let mut n = 1; n = "one";` is E0308, mismatched types.
@@ -145,6 +168,8 @@ let x = x + 1;               // new binding, initialised from the old x
 println!("outer: {x}");      // outer: 6
 ```
 
+▶ Run: `cargo run -p basics-01-variables --example s03_shadowing_in_block`
+
 ### The killer feature: changing type
 
 Because each `let` is a new binding, the new one can have a different type. This avoids names like `input_str` / `input_num` for what is conceptually one value going through a pipeline:
@@ -157,6 +182,8 @@ let mut s = "hello";
 s = s.len();                     // error[E0308]: mismatched types
                                  // expected `&str`, found `usize`
 ```
+
+▶ Must fail with E0308: [snippets/s03_shadowing_changes_type.rs](snippets/s03_shadowing_changes_type.rs)
 
 ### When to use which
 
@@ -183,6 +210,8 @@ println!("{r} {x}");
 
 Right. The second `let x` is a brand-new variable in a new memory slot. The first `x` is still alive (it lives until the end of the scope), so `r` keeps pointing at the value `1`. Nothing was assigned, so the borrow checker has nothing to complain about.
 
+▶ Run: `cargo run -p basics-01-variables --example s03_quiz_shadow_keeps_borrow`
+
 </details>
 
 **Quiz:** Predict the output:
@@ -208,6 +237,8 @@ println!("| {n}");
 
 Right. The inner `let n` shadows the outer `n` only within one iteration, computing `1+0`, `1+1`, `1+2`. The outer `n` is never touched by the loop, so it's still 1 before `n += 10`. (The compiler doesn't even warn, though Clippy's optional `shadow_reuse` lint would.)
 
+▶ Run: `cargo run -p basics-01-variables --example s03_quiz_shadow_in_loop`
+
 </details>
 
 > **Pitfall:** accidentally writing `let total = total + x;` inside a loop when you meant `total += x;`. It compiles, and the outer `total` silently never changes. If you then never read the inner one, you'll get an `unused variable` warning, which is your clue.
@@ -227,6 +258,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0425: [snippets/s04_out_of_scope.rs](snippets/s04_out_of_scope.rs)
+
 ### Blocks are expressions
 
 A block evaluates to its final expression (no trailing semicolon). That makes blocks a neat way to compute a value with temporary helpers that don't leak into the surrounding scope:
@@ -236,8 +269,11 @@ let area = {
     let w = 3;
     let h = 4;
     w * h                      // no semicolon: this is the block's value
-};                             // w and h are gone; area == 12
+};                             // w and h are gone
+println!("{area}");            // 12
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s04_block_expression`
 
 ### Declare now, initialise later
 
@@ -252,6 +288,8 @@ if std::env::args().count() > 5 {
 }
 println!("{msg}");              // "few" when run with no arguments
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s04_deferred_init`
 
 Usually an `if` expression (`let msg = if ... { "many" } else { "few" };`) is cleaner, but deferred init is useful when the branches do more work.
 
@@ -273,7 +311,9 @@ println!("{x}");
 
 **C.** No: E0381, `x` is possibly-uninitialized
 
-Right. When `c` is false, no path assigns `x` before the read, so the compiler reports `` error[E0381]: used binding `x` is possibly-uninitialized ``. Add an `else` branch that assigns it.
+Right. When `c` is false, nothing assigns `x` before the read, so the compiler reports `` error[E0381]: used binding `x` is possibly-uninitialized ``. Add an `else` branch that assigns it.
+
+▶ Must fail with E0381: [snippets/s04_quiz_possibly_uninit.rs](snippets/s04_quiz_possibly_uninit.rs)
 
 </details>
 
@@ -287,12 +327,14 @@ Local variable types are inferred from their initialiser *and* from later use wi
 
 ```rust
 let n = 42;                    // i32: the fallback for an unconstrained integer literal
-let pi = 3.14;                 // f64: the fallback for float literals
+let half = 0.5;                // f64: the fallback for float literals
 let big = 3_000_000_000u64;     // literal suffix instead of an annotation
 let f = 2.0_f32;               // suffixes may follow an underscore
 let v: Vec<i32> = Vec::new();  // annotation on the binding
 let w = Vec::<i32>::new();     // or a turbofish on the call
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s05_inference_and_annotations` (the example also prints the type inferred for each binding, via `std::any::type_name`)
 
 ### When inference needs help
 
@@ -300,13 +342,27 @@ Generic functions whose return type isn't pinned down by arguments, like `str::p
 
 ```rust
 let n = "42".parse().unwrap();          // error[E0284]: type annotations needed
+```
+
+▶ Must fail with E0284: [snippets/s05_parse_needs_type.rs](snippets/s05_parse_needs_type.rs)
+
+```rust
 let v = Vec::new();                     // error[E0282]: type annotations needed for `Vec<_>`
                                         // (if nothing later pins the element type)
+```
 
+▶ Must fail with E0282: [snippets/s05_vec_new_needs_type.rs](snippets/s05_vec_new_needs_type.rs)
+
+These are two separate programs on purpose: rustc reports only the first unresolved type in a function, so with both lines in one `main` you would see only E0284. The fixes:
+
+```rust
 let guess: u32 = "42".parse().expect("number");   // fix 1: annotate the binding
 let g2 = "42".parse::<u32>().unwrap();          // fix 2: turbofish
 let total: i64 = [1, 2, 3].iter().sum();           // sum's output type comes from the annotation
+println!("{guess} {g2} {total}");                  // 42 42 6
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s05_annotation_fixes`
 
 > The exact code for "type annotations needed" depends on how the ambiguity arises: E0282 is the general one, E0283/E0284 appear when a trait or projection can't be resolved (current rustc reports the `parse` case as E0284). The fix is the same: tell the compiler the type.
 
@@ -328,6 +384,8 @@ println!("{m}");
 **C.** No: "literal out of range for `u8`"
 
 Right. Inference works backwards from later uses: `let m: u8 = n` forces `n` to be `u8`, so the literal `300` is a `u8` literal, which doesn't fit. The deny-by-default lint `overflowing_literals` turns that into an error. Rust never converts between integer types implicitly; you'd write `n as u8` or `u8::try_from(n)`.
+
+▶ Must fail to compile: [snippets/s05_quiz_literal_out_of_range.rs](snippets/s05_quiz_literal_out_of_range.rs)
 
 </details>
 
@@ -354,6 +412,8 @@ let [first, .., last] = [1, 2, 3, 4, 5];  // array/slice-style pattern
 println!("{b} {c} {d} {e} {px} {y} {first} {last}");   // 30 1 2.5 z 1 2 1 5
 ```
 
+▶ Run: `cargo run -p basics-01-variables --example s06_destructuring`
+
 ### Irrefutable vs refutable patterns
 
 A `let` pattern must be *irrefutable*: it must match every possible value of the type. `Some(x)` doesn't match `None`, so it's refutable and rejected with **E0005**. For refutable patterns use `if let`, `match`, or `let ... else` (stable since Rust 1.65), whose `else` block must diverge (`return`, `break`, `continue`, `panic!`):
@@ -365,8 +425,13 @@ fn parse_port(s: &str) -> u16 {
     };
     port                               // port is in scope for the rest of the function
 }
-// parse_port("8080") == 8080, parse_port("nope") == 0
+
+fn main() {
+    println!("{} {}", parse_port("8080"), parse_port("nope"));   // 8080 0
+}
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s06_let_else`
 
 **Quiz:** Does this compile?
 
@@ -385,7 +450,9 @@ println!("{x}");
 
 **B.** No: E0005, refutable pattern in local binding
 
-Right. Patterns are checked against the *type*, not the current value. `Option<i32>` includes `None`, which `Some(x)` doesn't cover, so it's E0005. rustc suggests `let Some(x) = v else { todo!() };` or `if let`.
+Right. Patterns are checked against the *type*, not the current value. `Option<i32>` includes `None`, which `Some(x)` doesn't cover, so it's E0005. rustc's help suggests `let Some(x) = v else { todo!() };`; `if let` or `match` work too.
+
+▶ Must fail with E0005: [snippets/s06_quiz_refutable_let.rs](snippets/s06_quiz_refutable_let.rs)
 
 </details>
 
@@ -405,6 +472,8 @@ static GREETING: &str = "hi";          // one value at one fixed address, lives 
 
 const MAX = 10;                           // error: missing type for `const` item
 ```
+
+▶ Must fail to compile: [snippets/s07_const_needs_type.rs](snippets/s07_const_needs_type.rs)
 
 |  | `const` | `static` |
 |---|---|---|
@@ -429,12 +498,14 @@ static mut LEGACY: u32 = 0;
 fn main() {
     bump(); bump();
     println!("{}", bump());          // 3
-    // LEGACY += 1;                  // error[E0133]: use of mutable static is unsafe
+    // LEGACY += 1;                  // error[E0133]: use of mutable static is unsafe and requires unsafe block
     unsafe { LEGACY += 1; }          // compiles, but you own any data race
 }
 ```
 
-> Taking a reference to a `static mut` (`&LEGACY`) triggers the `static_mut_refs` lint: a warning in the 2021 edition, an error by default in the 2024 edition. The direction of travel is clear: use atomics, `Mutex`, `OnceLock` or `LazyLock` instead.
+▶ Run: `cargo run -p basics-01-variables --example s07_atomic_counter`
+
+> Taking a reference to a `static mut` (`unsafe { &LEGACY }`) triggers the `static_mut_refs` lint: an error by default in the 2024 edition used by this course (`error: creating a shared reference to mutable static`), and a warning in older editions. The direction of travel is clear: use atomics, `Mutex`, `OnceLock` or `LazyLock` instead.
 
 **Quiz:** What does this print?
 
@@ -457,6 +528,8 @@ fn main() {
 
 Right. Each mention of `V` creates a new temporary `Vec`. The `push` mutates the first temporary, which is dropped at the end of that statement; `V.len()` looks at a second, empty one. rustc warns: `` taking a mutable reference to a `const` item `` (lint `const_item_mutation`). This is exactly the "inlined value, not a location" semantics.
 
+▶ Run: `cargo run -p basics-01-variables --example s07_quiz_const_temporary`
+
 </details>
 
 > **Pitfalls:** don't reach for `static` just because a value is "global"; `const` is the default choice. Use `static` when you need one address (shared state, interior mutability, a large table you don't want duplicated at each use site). `static` values must be `Sync`, because any thread can reach them.
@@ -478,6 +551,8 @@ let x = 1;           // warning: unused variable: `x`
 let _x = 1;          // no warning: leading underscore marks it intentionally unused
 ```
 
+▶ Compiles with a warning: [snippets/s08_naming_warnings.rs](snippets/s08_naming_warnings.rs)
+
 ### `_name` is a binding; `_` is not
 
 This difference matters for types with a `Drop` impl (locks, file handles, guards). `_name` binds the value, so it lives to the end of the scope. The bare `_` pattern binds nothing: applied to a temporary, the temporary is dropped at the end of the statement; applied to an existing variable, it doesn't even move it.
@@ -491,6 +566,8 @@ let t = String::from("gone");
 let _u = t;             // moves t into _u
 // println!("{t}");     // error[E0382]: borrow of moved value: `t`
 ```
+
+▶ Run: `cargo run -p basics-01-variables --example s08_underscore_vs_named`
 
 **Quiz:** What's printed, in order?
 
@@ -518,6 +595,8 @@ fn main() {
 
 Right. `let _ = Noisy("b")` doesn't bind, so the temporary is dropped at the end of that statement, before `body`. `_a` and `_c` are real bindings and are dropped at the end of `main` in reverse declaration order: `c`, then `a`.
 
+▶ Run: `cargo run -p basics-01-variables --example s08_quiz_drop_order`
+
 </details>
 
 > **Pitfall:** `let _ = mutex.lock().unwrap();` releases the lock immediately, so the code after it runs unprotected. Write `let _guard = mutex.lock().unwrap();` to hold it until the end of scope.
@@ -526,7 +605,14 @@ Right. `let _ = Noisy("b")` doesn't bind, so the temporary is dropped at the end
 
 ## Exercises and recap
 
-Try each one in the [Playground](https://play.rust-lang.org/) before opening the solution.
+The exercises are real code in this package. Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a function (or a few) with a doc comment and a `todo!()` body. Check your work with:
+
+```sh
+cargo test -p basics-01-variables                       # your code: fails until you replace every todo!()
+cargo test -p basics-01-variables --features solutions  # the reference solutions in src/solutions.rs
+```
+
+Try each one before opening the solution.
 
 ### [Easy] Fix the conversion
 
@@ -541,6 +627,10 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0384: [snippets/s09_ex1_broken_conversion.rs](snippets/s09_ex1_broken_conversion.rs)
+
+In `src/exercises.rs` this is `celsius_to_fahrenheit_mut` and `celsius_to_fahrenheit_shadow`: the same body as a function of `celsius`, fixed once each way.
+
 <details>
 <summary>Hint</summary>
 
@@ -552,19 +642,22 @@ fn main() {
 <summary>Show solution</summary>
 
 ```rust
-// With mut
-let celsius = 21.5;
-let mut fahrenheit = celsius * 9.0 / 5.0;
-fahrenheit += 32.0;
+pub fn celsius_to_fahrenheit_mut(celsius: f64) -> f64 {
+    let mut fahrenheit = celsius * 9.0 / 5.0;
+    fahrenheit += 32.0;
+    fahrenheit
+}
 
-// With shadowing
-let celsius = 21.5;
-let fahrenheit = celsius * 9.0 / 5.0;
-let fahrenheit = fahrenheit + 32.0;
-println!("{celsius}°C = {fahrenheit}°F");   // 21.5°C = 70.7°F
+pub fn celsius_to_fahrenheit_shadow(celsius: f64) -> f64 {
+    let fahrenheit = celsius * 9.0 / 5.0;
+    let fahrenheit = fahrenheit + 32.0;
+    fahrenheit
+}
 ```
 
-Shadowing is arguably nicer here: each step is immutable and the final value can't be changed by accident.
+▶ Checked by `cargo test -p basics-01-variables --features solutions` ([src/solutions.rs](src/solutions.rs)). `celsius_to_fahrenheit_shadow(21.5)` is `70.7` (up to float rounding; the tests compare with a tolerance).
+
+Shadowing is arguably nicer here: each step is immutable and the final value can't be changed by accident. (Clippy's `let_and_return` lint would point out that the last `let` could just be the tail expression; the solution keeps it because shadowing is the point of the exercise.)
 
 </details>
 
@@ -583,7 +676,7 @@ Write `fn port_from(raw: &str) -> u16` that trims the input, parses it as a `u16
 <summary>Show solution</summary>
 
 ```rust
-fn port_from(raw: &str) -> u16 {
+pub fn port_from(raw: &str) -> u16 {
     let raw = raw.trim();
     let Ok(port) = raw.parse::<u16>() else {
         return 8080;
@@ -592,13 +685,15 @@ fn port_from(raw: &str) -> u16 {
 }
 ```
 
-`"70000"` fails because it overflows `u16` (max 65535); `parse` reports that as an error rather than wrapping.
+▶ Checked by `cargo test -p basics-01-variables --features solutions` ([src/solutions.rs](src/solutions.rs)).
+
+`"70000"` fails because it overflows `u16` (max 65535); `parse` reports that as an error rather than wrapping. So do `"-1"` (a `u16` has no sign) and an empty or all-space string.
 
 </details>
 
 ### [Medium] Destructure results
 
-Write `fn min_max(xs: &[i32]) -> (i32, i32)` (assume a non-empty slice), destructure its result into `lo` and `hi` in one `let`, and print `-2..=9` for `[4, -2, 9, 0]`. Then, given `struct Reading { sensor: &'static str, value: f64, unit: &'static str }`, pull out `sensor` and `value` in one `let`, ignoring `unit`.
+Write `fn min_max(xs: &[i32]) -> (i32, i32)` (assume a non-empty slice), and `fn range_label(xs: &[i32]) -> String` that destructures the result of `min_max` into `lo` and `hi` in one `let` and returns `"-2..=9"` for `[4, -2, 9, 0]`. Then, given `struct Reading { sensor: &'static str, value: f64, unit: &'static str }`, write `fn sensor_and_value(r: Reading) -> (&'static str, f64)` that pulls out `sensor` and `value` in one `let`, ignoring `unit`.
 
 <details>
 <summary>Hint</summary>
@@ -611,40 +706,52 @@ Inside `min_max` you need two `mut` accumulators. For the struct, use field shor
 <summary>Show solution</summary>
 
 ```rust
-struct Reading { sensor: &'static str, value: f64, unit: &'static str }
+pub struct Reading {
+    pub sensor: &'static str,
+    pub value: f64,
+    pub unit: &'static str,
+}
 
-fn min_max(xs: &[i32]) -> (i32, i32) {
+pub fn min_max(xs: &[i32]) -> (i32, i32) {
     let mut lo = xs[0];
     let mut hi = xs[0];
-    for &x in xs {               // &x pattern: destructure the &i32
-        if x < lo { lo = x; }
-        if x > hi { hi = x; }
+    for &x in xs {
+        // &x pattern: destructure the &i32
+        if x < lo {
+            lo = x;
+        }
+        if x > hi {
+            hi = x;
+        }
     }
     (lo, hi)
 }
 
-fn main() {
-    let (lo, hi) = min_max(&[4, -2, 9, 0]);
-    println!("{lo}..={hi}");          // -2..=9
+pub fn range_label(xs: &[i32]) -> String {
+    let (lo, hi) = min_max(xs);
+    format!("{lo}..={hi}")
+}
 
-    let r = Reading { sensor: "t1", value: 21.5, unit: "C" };
+pub fn sensor_and_value(r: Reading) -> (&'static str, f64) {
     let Reading { sensor, value, .. } = r;
-    println!("{sensor}: {value}");     // t1: 21.5
+    (sensor, value)
 }
 ```
 
-rustc will warn that field `unit` is never read; that's expected in this toy program. Note the `for &x in xs`: patterns appear in `for` loops too.
+▶ Checked by `cargo test -p basics-01-variables --features solutions` ([src/solutions.rs](src/solutions.rs)).
+
+Note the `for &x in xs`: patterns appear in `for` loops too. In a binary where nothing reads `unit`, rustc warns ``field `unit` is never read``; here the struct and its fields are `pub`, so there is no warning.
 
 </details>
 
 ### [Harder] Retry loop with a constant and a global counter
 
-Write a program with `const MAX_RETRIES: u32 = 3;` and a global request counter. A function `send() -> bool` increments the counter and succeeds only on every 3rd call overall. In `main`, retry `send()` up to `MAX_RETRIES` times using `loop` with `break`-with-value, then print `ok=true attempts=3 total=3`. Do it without `static mut` and without `unsafe`.
+With `const MAX_RETRIES: u32 = 3;` and a global request counter, write `send() -> bool`, which increments the counter and succeeds only on every 3rd call overall, `total_requests() -> u32`, which reads the counter, and `send_with_retries() -> (bool, u32)`, which retries `send()` up to `MAX_RETRIES` times using `loop` with `break`-with-value and returns `(ok, attempts)`. On a fresh counter it returns `(true, 3)` and `total_requests()` is then 3. Do it without `static mut` and without `unsafe`.
 
 <details>
 <summary>Hint</summary>
 
-`static REQUESTS: AtomicU32 = AtomicU32::new(0);` plus `fetch_add` and `load`. `fetch_add` returns the *previous* value. The `attempts` counter is local state, so it's a `let mut`.
+`static REQUESTS: AtomicU32 = AtomicU32::new(0);` plus `fetch_add` and `load`. `fetch_add` returns the *previous* value. `n % 3 == 0` or `n.is_multiple_of(3)` tests for every 3rd call. The `attempts` counter is local state, so it's a `let mut`.
 
 </details>
 
@@ -654,26 +761,39 @@ Write a program with `const MAX_RETRIES: u32 = 3;` and a global request counter.
 ```rust
 use std::sync::atomic::{AtomicU32, Ordering};
 
-const MAX_RETRIES: u32 = 3;
+pub const MAX_RETRIES: u32 = 3;
+
 static REQUESTS: AtomicU32 = AtomicU32::new(0);
 
-fn send() -> bool {
+pub fn send() -> bool {
     let n = REQUESTS.fetch_add(1, Ordering::Relaxed) + 1;
-    n % 3 == 0
+    n.is_multiple_of(3)
 }
 
-fn main() {
+pub fn total_requests() -> u32 {
+    REQUESTS.load(Ordering::Relaxed)
+}
+
+pub fn send_with_retries() -> (bool, u32) {
     let mut attempts = 0;
     let ok = loop {
         attempts += 1;
-        if send() { break true; }
-        if attempts == MAX_RETRIES { break false; }
+        if send() {
+            break true;
+        }
+        if attempts == MAX_RETRIES {
+            break false;
+        }
     };
-    println!("ok={ok} attempts={attempts} total={}", REQUESTS.load(Ordering::Relaxed));
+    (ok, attempts)
 }
 ```
 
+▶ Checked by `cargo test -p basics-01-variables --features solutions` ([src/solutions.rs](src/solutions.rs)).
+
 Why this shape: `MAX_RETRIES` is a pure compile-time value, so `const`. The counter needs one shared address that changes, so `static`, and the atomic gives safe interior mutability through a shared reference, which is why `REQUESTS` itself needs no `mut`. `attempts` unifies with `MAX_RETRIES` in the comparison, so it's inferred as `u32`.
+
+Because the counter is global to the test process (and tests run in parallel threads), every check that touches it sits in one test, `ex4_retry_with_global_counter`.
 
 </details>
 

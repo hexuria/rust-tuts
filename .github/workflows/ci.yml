@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  course:
+    name: Validate the course
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rustup reads rust-toolchain.toml and installs 1.97.0 with rustfmt and clippy.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: Every example runs, every snippet fails as expected, every solution passes its tests
+        run: cargo xtask check
+      - name: Exercise stubs compile (learner mode)
+        run: cargo test --workspace --no-run
+      - name: Clippy on lesson libraries, solutions and tests
+        run: cargo clippy --workspace --lib --tests --all-features -- -D warnings
+      - name: C interop demos of the unsafe/FFI lesson
+        run: sh course/02-advanced/09-unsafe-ffi/c/run.sh

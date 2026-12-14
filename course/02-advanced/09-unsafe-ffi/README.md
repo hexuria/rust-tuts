@@ -2,7 +2,19 @@
 
 # Unsafe Rust and FFI
 
-What `unsafe` really unlocks, what undefined behaviour means for your code, how to wrap raw pointers in sound safe APIs, and how to cross the boundary to C in both directions on edition 2024. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+What `unsafe` really unlocks, what undefined behaviour means for your code, how to wrap raw pointers in sound safe APIs, and how to cross the boundary to C in both directions on edition 2024. Every code block is checked with rustc 1.97 on the 2024 edition by this repository's checker.
+
+## How to use this lesson
+
+This lesson is a Cargo package, `advanced-09-unsafe-ffi`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s05_split_at_mut.rs`). Run one with `cargo run -p advanced-09-unsafe-ffi --example <name>`. Examples whose output is deterministic carry an `// expect-stdout:` block that the checker compares with the real output. Two quiz programs contain undefined behaviour on purpose; the checker only compiles them.
+- `snippets/`: every code block that is meant to fail to compile, or to compile with a specific warning, is a standalone file whose header names the error or warning rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `c/`: the C side of sections 6 and 7 (`geom.c`, the C caller of the counter library) and `run.sh`, which builds and runs both demos with a C compiler: `sh course/02-advanced/09-unsafe-ffi/c/run.sh`. The checker does not need a C compiler: `examples/s06_geom_rust_standin.rs` runs the section 6 program against Rust versions of the C functions, and `examples/s07_counter_ffi.rs` calls the exported functions from a Rust `main`.
+- `src/exercises.rs`: the four exercises from Section 8, with `todo!()` bodies. Run `cargo test -p advanced-09-unsafe-ffi` to check your work. Reference solutions are in `src/solutions.rs` (`cargo test -p advanced-09-unsafe-ffi --features solutions`).
+- `cargo xtask check course/02-advanced/09-unsafe-ffi` (from the repo root) validates all of the above except `c/run.sh`.
+
+Each code block below is followed by a ▶ line that names the file backing it (for a quiz, that line is inside the answer). Lint messages from Clippy quoted in the text were checked by hand with the pinned toolchain's Clippy; the checker itself only runs rustc on snippets.
 
 **Sections:** [1 · What unsafe means](#s1) · [2 · Raw pointers](#s2) · [3 · Undefined behaviour](#s3) · [4 · Edition 2024](#s4) · [5 · Safe abstractions](#s5) · [6 · Calling C](#s6) · [7 · Exposing Rust to C](#s7) · [8 · Exercises](#s8) · [9 · Cheat sheet](#s9)
 
@@ -64,14 +76,16 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s01_five_superpowers`
+
 It prints `5 1 0x3f800000`. Notice that creating `pa` and `pb` needed no `unsafe`: only reading through them did.
 
 ### Two directions of the keyword
 
 The keyword appears in two roles, and keeping them apart is most of the mental model:
 
-- \*\*Declaring an obligation:\*\* `unsafe fn` and `unsafe trait` say "there is a contract the compiler cannot check; whoever calls this (or implements it) must uphold it". Document the contract in a `# Safety` section.
-- \*\*Discharging an obligation:\*\* an `unsafe { }` block or an `unsafe impl` says "I checked the contract and it holds here". Explain why in a `// SAFETY:` comment directly above it.
+- **Declaring an obligation:** `unsafe fn` and `unsafe trait` say "there is a contract the compiler cannot check; whoever calls this (or implements it) must uphold it". Document the contract in a `# Safety` section.
+- **Discharging an obligation:** an `unsafe { }` block or an `unsafe impl` says "I checked the contract and it holds here". Explain why in a `// SAFETY:` comment directly above it.
 
 When you forget the block, rustc reports E0133 and names the exact operation. These are the main lines rustc 1.97 prints for each kind:
 
@@ -82,7 +96,9 @@ error[E0133]: use of mutable static is unsafe and requires unsafe block
 error[E0133]: access to union field is unsafe and requires unsafe block
 ```
 
-Two lints help keep the convention honest. Clippy's `missing_safety_doc` is on by default and fires with "unsafe function's docs are missing a `# Safety` section". Its `undocumented_unsafe_blocks` lint is opt in (`#![warn(clippy::undocumented_unsafe_blocks)]`) and reports "unsafe block missing a safety comment". At the other extreme, `#![forbid(unsafe_code)]` rejects any block with "usage of an `unsafe` block", which is a cheap guarantee for crates that should never need it.
+▶ Must fail with E0133 (all four of them): [snippets/s01_e0133_each_operation.rs](snippets/s01_e0133_each_operation.rs)
+
+Two lints help keep the convention honest. Clippy's `missing_safety_doc` is on by default and fires with "unsafe function's docs are missing a `# Safety` section". Its `undocumented_unsafe_blocks` lint is opt in (`#![warn(clippy::undocumented_unsafe_blocks)]`) and reports "unsafe block missing a safety comment". At the other extreme, `#![forbid(unsafe_code)]` rejects any block with "usage of an `unsafe` block" ([snippets/s01_forbid_unsafe_code.rs](snippets/s01_forbid_unsafe_code.rs)), which is a cheap guarantee for crates that should never need it.
 
 **Quiz:** This program calls an `unsafe fn` from `main` without a block. What happens?
 
@@ -96,15 +112,17 @@ fn main() {
 ```
 
 - **A.** It compiles and prints `7`, because the body of `danger` does nothing unsafe.
-- **B.** It fails with `error[E0133]: call to unsafe function `danger` is unsafe and requires unsafe block`.
+- **B.** It fails with `` error[E0133]: call to unsafe function `danger` is unsafe and requires unsafe block ``.
 - **C.** It compiles with a warning, because `unsafe fn` is only advisory.
 
 <details>
 <summary>Answer</summary>
 
-**B.** It fails with `error[E0133]: call to unsafe function `danger` is unsafe and requires unsafe block`.
+**B.** It fails with `` error[E0133]: call to unsafe function `danger` is unsafe and requires unsafe block ``.
 
 Right. Calling an `unsafe fn` is itself the unsafe operation, whatever its body does. The `unsafe` on the declaration is a contract, and the caller has to acknowledge it with a block (ideally with a `// SAFETY:` comment saying why the contract holds).
+
+▶ Must fail with E0133: [snippets/s01_quiz_call_unsafe_fn.rs](snippets/s01_quiz_call_unsafe_fn.rs)
 
 </details>
 
@@ -132,6 +150,8 @@ fn main() {
 **A.** No: E0499 "cannot borrow `v` as mutable more than once at a time", plus an `unused_unsafe` warning.
 
 Right. References are checked exactly as usual inside `unsafe`. The block contains no unsafe operation at all, so rustc also warns "unnecessary `unsafe` block". To get aliasing that the borrow checker cannot see, you need raw pointers, and then the aliasing rules become your responsibility.
+
+▶ Must fail with E0499: [snippets/s01_quiz_two_mut_in_unsafe.rs](snippets/s01_quiz_two_mut_in_unsafe.rs) (plus the `unused_unsafe` warning)
 
 </details>
 
@@ -195,12 +215,14 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s02_raw_pointer_basics`
+
 This prints `12 3`, then `30`, then `6`. A few details are worth slowing down for:
 
 - `&raw const place` and `&raw mut place` create a raw pointer directly, without first creating a reference. The `as` cast spelling (`&y as *const i32`) works too, but it creates a reference first.
 - `add(n)` counts in elements of `T`, not bytes, and is an `unsafe fn`: the result must stay inside the same allocation (one past the end is allowed). `wrapping_add` is safe because it only computes an address you must not dereference out of bounds.
 - Raw pointers have no borrow rules, but the references you create from them do. A simple rule that keeps you out of trouble: derive every raw pointer you interleave from one source, and do not create a fresh `&` or `&mut` to the same place while you still use them.
-- `*const T` is covariant in `T` and `*mut T` is invariant, exactly as `&T` and `&mut T` (see the [lifetimes deep dive](../01-lifetimes/README.md)). A function returning `*mut &'a str` from a `*mut &'static str` is rejected with "lifetime may not live long enough".
+- `*const T` is covariant in `T` and `*mut T` is invariant, exactly as `&T` and `&mut T` (see the [lifetimes deep dive](../01-lifetimes/README.md)). A function returning `*mut &'a str` from a `*mut &'static str` is rejected with "lifetime may not live long enough" ([snippets/s02_mut_ptr_invariant.rs](snippets/s02_mut_ptr_invariant.rs)); the same function with `*const` compiles.
 - Raw pointers are neither `Send` nor `Sync`, so any struct holding one loses both auto traits (section 5).
 
 `NonNull<T>` is a `*mut T` that is never null. It is covariant (so the standard collections use it with `PhantomData` for ownership), and the null value becomes a niche that `Option` can use.
@@ -231,6 +253,8 @@ fn main() {
 
 Right. A plain raw pointer may legitimately be null, so `Option<*mut u8>` needs a separate tag and grows to 16 bytes. `NonNull` excludes null, so `None` is stored as the null address and `Option<NonNull<u8>>` stays at 8, just like `Option<&u8>` and `Option<Box<u8>>`.
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s02_quiz_nonnull_niche`
+
 </details>
 
 The `&raw` syntax exists because some places must never have a reference taken. A field of a packed struct may be misaligned, and a misaligned reference is undefined behaviour even if it is never read:
@@ -250,6 +274,8 @@ fn main() {
     println!("{} {len:#x}", h.tag);
 }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s02_packed_read_unaligned`
 
 That prints `1 0xabcd`. `read_unaligned` is the correct way to load through a pointer that may be misaligned.
 
@@ -280,6 +306,8 @@ fn main() {
 
 Right. Creating a misaligned reference is itself UB, so rustc makes it a hard error. Its help text suggests copying the field into a local, or using `&raw const` with `read_unaligned`.
 
+▶ Must fail with E0793: [snippets/s02_quiz_packed_reference.rs](snippets/s02_quiz_packed_reference.rs)
+
 </details>
 
 ### Pitfalls
@@ -299,12 +327,12 @@ Undefined behaviour (UB) does not mean "crashes" or "gives a random value". It m
 
 The Reference keeps the authoritative list. The entries you will meet in practice:
 
-- \*\*Data races:\*\* two threads access the same location, at least one writes, and they are not synchronised.
-- \*\*Bad memory access:\*\* loading or storing through a dangling, null, or misaligned pointer.
-- \*\*Breaking the aliasing rules:\*\* mutating through or reading around a live `&mut T`, or mutating memory a live `&T` points to (outside `UnsafeCell`).
-- \*\*Producing an invalid value\*\*, even without using it: a `bool` other than 0 or 1, a `char` that is not a Unicode scalar value, a null or dangling reference or `Box`, an enum with an invalid discriminant, or an uninitialised integer, float, or pointer.
-- \*\*Calling a function with the wrong ABI\*\*, or unwinding out of a function whose ABI does not allow it.
-- \*\*Mutating immutable data\*\*, such as a non-`mut` static or bytes reached through a shared reference.
+- **Data races:** two threads access the same location, at least one writes, and they are not synchronised.
+- **Bad memory access:** loading or storing through a dangling, null, or misaligned pointer.
+- **Breaking the aliasing rules:** mutating through or reading around a live `&mut T`, or mutating memory a live `&T` points to (outside `UnsafeCell`).
+- **Producing an invalid value**, even without using it: a `bool` other than 0 or 1, a `char` that is not a Unicode scalar value, a null or dangling reference or `Box`, an enum with an invalid discriminant, or an uninitialised integer, float, or pointer.
+- **Calling a function with the wrong ABI**, or unwinding out of a function whose ABI does not allow it.
+- **Mutating immutable data**, such as a non-`mut` static or bytes reached through a shared reference.
 
 Because references carry these guarantees, the compiler can, for example, assume a `&mut i32` argument does not alias any other argument and keep its value in a register across calls. Your unsafe code is what makes those assumptions true.
 
@@ -328,6 +356,8 @@ fn main() {
 **B.** Nothing can be said: producing a `bool` with value 2 is undefined behaviour, so the program has no meaning.
 
 Right. A `bool` must be 0 or 1. The transmute creates an invalid value, and that alone is UB, before any `if` runs. Any output, or none, would be consistent with the language. Use a safe conversion such as `match byte { 0 => false, 1 => true, _ => ... }`.
+
+▶ Build only: `cargo build -p advanced-09-unsafe-ffi --example s03_quiz_invalid_bool` (the checker only builds it, because running UB proves nothing)
 
 </details>
 
@@ -376,9 +406,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s03_maybeuninit`
+
 It prints `[0, 10, 20, 30]`, then `["s0", "s1", "s2"]`, then `8 8`. Two details: `[const { MaybeUninit::uninit() }; N]` builds an array of uninitialised slots without any `unsafe`, and `fill` writes through a raw pointer instead of creating a `&mut [u32; 4]` to memory that is not yet valid.
 
-The old `mem::uninitialized` is deprecated ("use of deprecated function `std::mem::uninitialized`: use `mem::MaybeUninit` instead"). rustc's `invalid_value` lint also catches the obvious misuses at compile time:
+The old `mem::uninitialized` is deprecated ("use of deprecated function `std::mem::uninitialized`: use `mem::MaybeUninit` instead", [snippets/s03_deprecated_uninitialized.rs](snippets/s03_deprecated_uninitialized.rs)). rustc's `invalid_value` lint also catches the obvious misuses at compile time:
 
 ```text
 warning: the type `&i32` does not permit zero-initialization
@@ -386,6 +418,10 @@ warning: the type `u8` does not permit being left uninitialized
 ```
 
 The first comes from `mem::zeroed::<&i32>()`, the second from `MaybeUninit::uninit().assume_init()` for a `u8`. For the zeroed reference, the standard library also inserts a runtime check, and the process aborts with "attempted to zero-initialize type `&i32`, which is invalid". Do not rely on such checks: most UB has none.
+
+▶ Compiles with a warning: [snippets/s03_invalid_value_zeroed.rs](snippets/s03_invalid_value_zeroed.rs) and [snippets/s03_invalid_value_uninit.rs](snippets/s03_invalid_value_uninit.rs)
+
+▶ Run (aborts on purpose): `cargo run -p advanced-09-unsafe-ffi --example s03_zeroed_reference_aborts`
 
 ### transmute
 
@@ -412,11 +448,13 @@ fn main() {
 
 Right. The size check is the one guarantee `transmute` gives, and it happens at compile time: the notes say the source is 32 bits and the target 64 bits. For widening, use `u64::from(x)` or `x as u64`.
 
+▶ Must fail with E0512: [snippets/s03_quiz_transmute_sizes.rs](snippets/s03_quiz_transmute_sizes.rs)
+
 </details>
 
-rustc 1.97 also warns when a transmute duplicates a safe standard method. Transmuting an `f32` to a `u32` produces "unnecessary transmute" from the `unnecessary_transmutes` lint, with a suggestion to call `f32::to_bits` instead. Reach for `to_bits`, `from_ne_bytes`, `pointer::cast`, and `as` casts before `transmute`.
+rustc 1.97 also warns when a transmute duplicates a safe standard method. Transmuting an `f32` to a `u32` produces "unnecessary transmute" from the `unnecessary_transmutes` lint, with a suggestion to call `f32::to_bits` instead ([snippets/s03_unnecessary_transmute.rs](snippets/s03_unnecessary_transmute.rs)). Reach for `to_bits`, `from_ne_bytes`, `pointer::cast`, and `as` casts before `transmute`.
 
-> Miri, an interpreter for Rust's intermediate representation, detects many kinds of UB (invalid values, out-of-bounds and dangling accesses, many aliasing violations, data races) while your tests run. It cannot prove absence of UB, but running unsafe-heavy test suites under it is standard practice.
+> Miri, an interpreter for Rust's intermediate representation, detects many kinds of UB (invalid values, out-of-bounds and dangling accesses, many aliasing violations, data races) while your tests run. It cannot prove absence of UB, but running unsafe-heavy test suites under it is standard practice. It needs a nightly toolchain (`rustup +nightly component add miri`, then `cargo +nightly miri test`); this repository's checker does not run it.
 
 ### Pitfalls
 
@@ -462,6 +500,8 @@ fn main() {
 
 Right. It is a warning, not an error, and it carries the E0133 code. The note explains the new model: "an unsafe function restricts its caller, but its body is safe by default". The lint is part of the `rust_2024_compatibility` group.
 
+▶ Compiles with a warning: [snippets/s04_unsafe_op_in_unsafe_fn.rs](snippets/s04_unsafe_op_in_unsafe_fn.rs) (it also runs and prints `5`: `rustc --edition 2024 snippets/s04_unsafe_op_in_unsafe_fn.rs && ./s04_unsafe_op_in_unsafe_fn`)
+
 </details>
 
 The fix is an inner block with its own justification:
@@ -480,6 +520,8 @@ fn main() {
     println!("{}", unsafe { read_it(&raw const x) });
 }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s04_inner_unsafe_block`
 
 ### unsafe extern blocks, with safe and unsafe items
 
@@ -504,6 +546,8 @@ fn main() {
     println!("{r:.4} {a} {len}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s04_unsafe_extern_safe_items`
 
 This prints `1.4142 7 5`. `safe fn` is a promise that the function is sound for every possible argument, so it fits `sqrt` (any `f64` in, a value or NaN out). It does not fit `abs`, because `abs(INT_MIN)` is undefined behaviour in C. Declaring it `safe fn abs(x: c_int) -> c_int` still compiles, but it is unsound: safe code could pass `i32::MIN`.
 
@@ -530,6 +574,8 @@ fn main() {
 
 Right. In 2024 the plain spelling is a hard error. `unsafe extern "C"` is also accepted on edition 2021, and there it is required as soon as an item uses `safe` or `unsafe` ("items in `extern` blocks without an `unsafe` qualifier cannot have safety qualifiers").
 
+▶ Must fail to compile: [snippets/s04_quiz_plain_extern_block.rs](snippets/s04_quiz_plain_extern_block.rs) ("extern blocks must be unsafe")
+
 </details>
 
 ### Unsafe attributes
@@ -545,6 +591,10 @@ pub extern "C" fn double(x: i32) -> i32 { x * 2 }
 
 fn main() { println!("{} {}", answer(), double(4)); }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s04_unsafe_attributes`
+
+▶ Must fail to compile: [snippets/s04_bare_no_mangle.rs](snippets/s04_bare_no_mangle.rs) (the bare `#[no_mangle]`: "unsafe attribute used without unsafe")
 
 It prints `42 8`.
 
@@ -576,6 +626,8 @@ fn main() {
 
 Right. `LOG.push(..)` takes `&mut LOG` and `LOG.len()` takes `&LOG`, and in 2024 `static_mut_refs` is deny-by-default. On edition 2021 the same lint only warns and the program prints `1`.
 
+▶ Must fail to compile: [snippets/s04_quiz_static_mut_refs.rs](snippets/s04_quiz_static_mut_refs.rs) (two `static_mut_refs` errors)
+
 </details>
 
 ```rust
@@ -601,6 +653,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s04_static_mut_raw_pointer`
+
 This prints `1 1 1`. Note that `&raw mut RAW` itself needs no `unsafe`: only the reads and writes through it do. Most of the time the right answer is to avoid `static mut` entirely and use atomics, `Mutex`, or `OnceLock`.
 
 ### std::env::set\_var and remove\_var are unsafe
@@ -615,6 +669,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s04_set_var_unsafe`
+
+▶ Must fail with E0133: [snippets/s04_set_var_without_unsafe.rs](snippets/s04_set_var_without_unsafe.rs) (the same calls without a block)
+
 ### Pitfalls
 
 - Wrapping a whole `unsafe fn` body in one block silences the lint but throws away its value. Give each operation its own block and reason.
@@ -626,7 +684,7 @@ fn main() {
 
 ## Building safe abstractions
 
-The point of `unsafe` is to build safe APIs on top of it. An abstraction is \*\*sound\*\* when no safe code, however strange, can use it to cause undefined behaviour. The classic first example is `split_at_mut`. The obvious safe version does not compile:
+The point of `unsafe` is to build safe APIs on top of it. An abstraction is **sound** when no safe code, however strange, can use it to cause undefined behaviour. The classic first example is `split_at_mut`. The obvious safe version does not compile:
 
 ```rust
 fn split_at_mut(v: &mut [i32], mid: usize) -> (&mut [i32], &mut [i32]) {
@@ -642,6 +700,8 @@ fn main() {
     r[0] = 8;
 }
 ```
+
+▶ Must fail with E0499: [snippets/s05_split_at_mut_safe_attempt.rs](snippets/s05_split_at_mut_safe_attempt.rs)
 
 ```text
 error[E0499]: cannot borrow `*v` as mutable more than once at a time
@@ -679,6 +739,8 @@ fn main() {
     assert!(e.is_empty() && all.len() == 5);
 }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s05_split_at_mut`
 
 It prints `[10, 2, 30, 4, 5]`. The `assert!` is not decoration: it is what makes the function sound. Without it, a safe caller could pass `mid > len` and get slices reaching past the allocation. The signature matters too: both returned slices borrow from `v`, so the borrow checker guarantees nothing else touches the elements while they live.
 
@@ -735,6 +797,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s05_fixed_buf_invariant`
+
 It prints `["a", "b"]`. The consequence is uncomfortable but important: the unsafe blocks are correct only if every line in the module that touches `len` is correct, including entirely safe lines like `self.len += 1`. The unit of audit is the module (the privacy boundary), not the `unsafe` block.
 
 ### Send and Sync for pointer wrappers
@@ -759,14 +823,16 @@ fn main() {
 
 - **A.** It compiles: a null pointer cannot cause a data race.
 - **B.** It compiles, but panics at runtime when the thread starts.
-- **C.** `error[E0277]: `\*mut u8` cannot be sent between threads safely`, with a note that it appears within the type `Handle`.
+- **C.** `` error[E0277]: `*mut u8` cannot be sent between threads safely ``, with a note that it appears within the type `Handle`.
 
 <details>
 <summary>Answer</summary>
 
-**C.** `error[E0277]: `\*mut u8` cannot be sent between threads safely`, with a note that it appears within the type `Handle`.
+**C.** `` error[E0277]: `*mut u8` cannot be sent between threads safely ``, with a note that it appears within the type `Handle`.
 
 Right. The compiler cannot know what the pointer means, so it assumes the worst. If your type really does own or share its pointee safely, you say so with `unsafe impl Send` (and `Sync`), and that impl is the promise.
+
+▶ Must fail with E0277: [snippets/s05_quiz_handle_not_send.rs](snippets/s05_quiz_handle_not_send.rs)
 
 </details>
 
@@ -813,11 +879,13 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s05_owned_counter_send_sync`
+
 It prints `2`. Read the two `SAFETY` comments as the actual proof obligations: `Send` because the struct is the only path to the `u64` (it behaves like a `Box<u64>`), and `Sync` because `&OwnedCounter` gives no access to the pointee at all. If you later added a `fn peek(&self) -> u64`, the `Sync` impl would still be fine because `u64` is `Sync`; a method that mutated through `&self` would make it unsound.
 
 ### unsafe trait versus unsafe fn
 
-Use an `unsafe fn` when the \*caller\* must uphold something. Use an `unsafe trait` when \*implementors\* must, because other (possibly safe) code relies on every impl being correct. `Send`, `Sync`, and `GlobalAlloc` are unsafe traits for this reason.
+Use an `unsafe fn` when the *caller* must uphold something. Use an `unsafe trait` when *implementors* must, because other (possibly safe) code relies on every impl being correct. `Send`, `Sync`, and `GlobalAlloc` are unsafe traits for this reason.
 
 ```rust
 /// # Safety
@@ -841,6 +909,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s05_unsafe_trait_zeroable`
+
 It prints `0 [0.0, 0.0]`. The default method can call `mem::zeroed` soundly because the trait's contract makes every implementor promise that zero bytes are valid.
 
 **Quiz:** What if an implementation forgets the `unsafe` keyword?
@@ -852,15 +922,17 @@ fn main() {}
 ```
 
 - **A.** It compiles: `unsafe` on the trait is only documentation.
-- **B.** `error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration`
+- **B.** `` error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration ``
 - **C.** It compiles with a warning suggesting `unsafe impl`.
 
 <details>
 <summary>Answer</summary>
 
-**B.** `error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration`
+**B.** `` error[E0200]: the trait `Zeroable` requires an `unsafe impl` declaration ``
 
 Right. Implementing an unsafe trait is itself the unsafe operation, so the impl must say `unsafe impl`, ideally with a `// SAFETY:` comment explaining why this type meets the contract.
+
+▶ Must fail with E0200: [snippets/s05_quiz_missing_unsafe_impl.rs](snippets/s05_quiz_missing_unsafe_impl.rs)
 
 </details>
 
@@ -875,7 +947,7 @@ Right. Implementing an unsafe trait is itself the unsafe operation, so the impl 
 
 ## Calling C from Rust
 
-A foreign function is declared in an `unsafe extern "C"` block using the C type aliases from `std::ffi` (`c_int`, `c_char`, `c_double`, `c_void`, and friends). On this Linux machine the standard library already links the C library, so `strlen`, `strdup`, and `free` resolve with no extra flags.
+A foreign function is declared in an `unsafe extern "C"` block using the C type aliases from `std::ffi` (`c_int`, `c_char`, `c_double`, `c_void`, and friends). On Linux, where this course is checked, the standard library already links the C library, so `strlen`, `strdup`, and `free` resolve with no extra flags.
 
 ```rust
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -913,6 +985,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s06_c_strings_libc`
+
 This prints `8 9`, `9`, `true`, and `hi there`. The string types map like this:
 
 - `c"..."` is a C string literal of type `&'static CStr`, with the trailing NUL added for you (8 bytes of text, 9 with the NUL).
@@ -947,6 +1021,8 @@ fn main() {
 
 Right. `as_ptr` returns a raw pointer, which the borrow checker does not track, so this is not an error. The temporary `CString` is freed at the end of the `let` statement, and `strlen` then reads freed memory. Bind the `CString` to a variable first.
 
+▶ Compiles with a warning: [snippets/s06_quiz_dangling_temporary.rs](snippets/s06_quiz_dangling_temporary.rs) (the checker only compiles it: running it reads freed memory)
+
 </details>
 
 **Quiz:** What happens with a C string literal containing `\0`?
@@ -969,13 +1045,15 @@ fn main() {
 
 Right. A `CStr` must not contain interior NULs, and for literals the compiler can check that at compile time. For runtime data, `CString::new` returns an `Err` instead.
 
+▶ Must fail to compile: [snippets/s06_quiz_nul_in_c_literal.rs](snippets/s06_quiz_nul_in_c_literal.rs)
+
 </details>
 
 ### Linking your own C code
 
 Here is a small C file with a struct passed by value and a function that takes a callback plus an opaque `void *user` pointer, the standard C way to pass closure state:
 
-```rust
+```c
 #include <stddef.h>
 #include <stdint.h>
 
@@ -999,6 +1077,7 @@ size_t for_each_i32(const int32_t *data, size_t len, visit_fn f, void *user) {
 }
 ```
 
+<!-- not checked: needs libgeom.a built from c/geom.c; c/run.sh builds and runs it, and examples/s06_geom_rust_standin.rs is the checked version -->
 ```rust
 use std::ffi::c_void;
 
@@ -1047,7 +1126,9 @@ fn main() {
 }
 ```
 
-Build the C side as a static library and point rustc at it:
+▶ With a C compiler: `sh course/02-advanced/09-unsafe-ffi/c/run.sh` (this file is [c/s6_link.rs](c/s6_link.rs)). Without one: `cargo run -p advanced-09-unsafe-ffi --example s06_geom_rust_standin`, the same program with the two C functions written in Rust behind the same `unsafe extern "C"` declarations (minus `#[link]`).
+
+The Rust side is [c/s6_link.rs](c/s6_link.rs) and the C side [c/geom.c](c/geom.c). Build the C side as a static library and point rustc at it (`c/run.sh` runs these steps in a temporary directory):
 
 ```text
 cc -c -O2 geom.c -o geom.o
@@ -1060,7 +1141,7 @@ It prints `25` and then `2 15`: the callback accepted 5 and 10, then asked C to 
 
 Writing declarations by hand is fine for a few functions. For a real C header, generate them with bindgen, and still review the result: it cannot know which functions are safe for every input.
 
-rustc helps with types that have no C equivalent. Passing a `&str` through an extern block warns "`extern` block uses type `str`, which is not FFI-safe" (`improper_ctypes`), and returning a `String` from an `extern "C" fn` warns "`extern` fn uses type `String`, which is not FFI-safe" (`improper_ctypes_definitions`).
+rustc helps with types that have no C equivalent. Passing a `&str` through an extern block warns "`extern` block uses type `str`, which is not FFI-safe" (`improper_ctypes`), and returning a `String` from an `extern "C" fn` warns "`extern` fn uses type `String`, which is not FFI-safe" (`improper_ctypes_definitions`). Both warnings come from [snippets/s06_improper_ctypes.rs](snippets/s06_improper_ctypes.rs).
 
 ### Pitfalls
 
@@ -1073,7 +1154,7 @@ rustc helps with types that have no C equivalent. Passing a `&str` through an ex
 
 ## Exposing Rust to C
 
-Going the other way, you export functions with `#[unsafe(no_mangle)] pub extern "C" fn`, describe shared data with `#[repr(C)]`, and hide Rust types behind opaque pointers. Ownership moves with `Box::into_raw` and returns with `Box::from_raw` in a matching free function.
+Going the other way, you export functions with `#[unsafe(no_mangle)] pub extern "C" fn` (or `pub unsafe extern "C" fn`, see below), describe shared data with `#[repr(C)]`, and hide Rust types behind opaque pointers. Ownership moves with `Box::into_raw` and returns with `Box::from_raw` in a matching free function.
 
 ```rust
 //! A Rust library exposed to C through an opaque handle.
@@ -1099,9 +1180,12 @@ pub enum Status {
     BadUtf8 = 2,
 }
 
-/// Returns an owned handle; free it with counter_free.
+/// Returns an owned handle (null on error); free it with counter_free.
+///
+/// # Safety
+/// `name` must be null or a valid NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn counter_new(name: *const c_char) -> *mut Counter {
+pub unsafe extern "C" fn counter_new(name: *const c_char) -> *mut Counter {
     if name.is_null() {
         return std::ptr::null_mut();
     }
@@ -1112,16 +1196,20 @@ pub extern "C" fn counter_new(name: *const c_char) -> *mut Counter {
     Box::into_raw(Box::new(Counter { name: name.to_owned(), total: 0 }))
 }
 
+/// # Safety
+/// `c` must be null or a live handle from counter_new, not used elsewhere during the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn counter_add(c: *mut Counter, by: i64) -> Status {
+pub unsafe extern "C" fn counter_add(c: *mut Counter, by: i64) -> Status {
     // SAFETY: the caller passes null or a live handle from counter_new.
     let Some(c) = (unsafe { c.as_mut() }) else { return Status::NullArg };
     c.total += by;
     Status::Ok
 }
 
+/// # Safety
+/// `c` must be null or a live handle; `out` must be null or valid for writes.
 #[unsafe(no_mangle)]
-pub extern "C" fn counter_stats(c: *const Counter, out: *mut Stats) -> Status {
+pub unsafe extern "C" fn counter_stats(c: *const Counter, out: *mut Stats) -> Status {
     // SAFETY: the caller passes null or a live handle, and null or a writable Stats.
     let (Some(c), false) = (unsafe { c.as_ref() }, out.is_null()) else {
         return Status::NullArg;
@@ -1132,8 +1220,11 @@ pub extern "C" fn counter_stats(c: *const Counter, out: *mut Stats) -> Status {
 }
 
 /// Calls cb(user, total) once; shows a C callback plus opaque user data.
+///
+/// # Safety
+/// `c` must be null or a live handle, and `user` must be what `cb` expects.
 #[unsafe(no_mangle)]
-pub extern "C" fn counter_report(
+pub unsafe extern "C" fn counter_report(
     c: *const Counter,
     cb: Option<extern "C" fn(user: *mut c_void, total: i64)>,
     user: *mut c_void,
@@ -1144,8 +1235,10 @@ pub extern "C" fn counter_report(
     Status::Ok
 }
 
+/// # Safety
+/// `c` must be null or a live handle from counter_new; it is invalid afterwards.
 #[unsafe(no_mangle)]
-pub extern "C" fn counter_free(c: *mut Counter) {
+pub unsafe extern "C" fn counter_free(c: *mut Counter) {
     if !c.is_null() {
         // SAFETY: c came from Box::into_raw in counter_new and is freed exactly once.
         drop(unsafe { Box::from_raw(c) });
@@ -1153,9 +1246,13 @@ pub extern "C" fn counter_free(c: *mut Counter) {
 }
 ```
 
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s07_counter_ffi` (its `main` plays the C caller)
+
 C sees `Counter` only as an incomplete type. `#[repr(C)]` makes `Stats` and `Status` match the C declarations, and `Option<extern "C" fn(..)>` is the idiomatic nullable function pointer: `None` is guaranteed to be the null pointer.
 
-```rust
+Every exported function that dereferences a pointer it was given is a `pub unsafe extern "C" fn` with a `# Safety` section. C cannot tell the difference (the symbol and the ABI are the same), but Rust callers can: a safe `pub extern "C" fn counter_add(c: *mut Counter, by: i64)` would let safe Rust code pass a dangling pointer and cause UB, which makes it unsound in the sense of Section 1. Clippy's deny-by-default `not_unsafe_ptr_arg_deref` lint rejects the safe version: "this public function might dereference a raw pointer but is not marked `unsafe`".
+
+```c
 #include <stdint.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -1189,14 +1286,16 @@ int main(void) {
 }
 ```
 
+Build the Rust file as a static library and link the C program against it. From this lesson's directory (`-A dead_code` because the example file also has a Rust `main`, unused in a library):
+
 ```sh
-rustc --edition 2024 --crate-type staticlib -O -o libcounter.a s7_counter_lib.rs
-cc s7_counter_main.c -L. -lcounter -o counter_c
+rustc --edition 2024 --crate-type staticlib --crate-name counter -O -A dead_code -o libcounter.a examples/s07_counter_ffi.rs
+cc c/s7_counter_main.c -L. -lcounter -o counter_c
 ./counter_c
 total=7 name_len=6 seen=70 null=1
 ```
 
-Adding `--print native-static-libs` to the rustc command lists the system libraries a static Rust library needs on your platform; on this machine it printed `-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc`, and the plain `cc` line above was enough.
+`c/run.sh` builds the library from [examples/s07_counter_ffi.rs](examples/s07_counter_ffi.rs) and links it with [c/s7_counter_main.c](c/s7_counter_main.c). Adding `--print native-static-libs` to the rustc command lists the system libraries a static Rust library needs on your platform; on our Linux test machine it printed `-lgcc_s -lutil -lrt -lpthread -lm -ldl -lc`, and the plain `cc` line above was enough.
 
 **Quiz:** A C caller frees the same handle twice: `counter_free(c); counter_free(c);`. What happens?
 
@@ -1241,6 +1340,10 @@ fn main() {
 
 Right. The panic reaches the `extern "C"` boundary, where rustc inserted an abort guard: you see "boom", then "panic in a function that cannot unwind", then "thread caused non-unwinding panic. aborting." The exit status is SIGABRT. Change the ABI to `extern "C-unwind"` and the same program prints `caught: true`.
 
+▶ Run (panics on purpose): `cargo run -p advanced-09-unsafe-ffi --example s07_quiz_panic_in_extern_c` (it aborts with SIGABRT)
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s07_c_unwind_catches` (the same program with `extern "C-unwind"`)
+
 </details>
 
 Aborting is safe but rude to a host application. Catch panics at every entry point and turn them into error codes:
@@ -1254,8 +1357,11 @@ fn risky(x: i32) -> i32 {
 }
 
 /// Returns 0 on success and writes the result to *out; returns -1 if Rust panicked.
+///
+/// # Safety
+/// `out` must be valid for writes.
 #[unsafe(no_mangle)]
-pub extern "C" fn checked_double(x: i32, out: *mut i32) -> i32 {
+pub unsafe extern "C" fn checked_double(x: i32, out: *mut i32) -> i32 {
     match panic::catch_unwind(AssertUnwindSafe(|| risky(x))) {
         Ok(v) => {
             // SAFETY: the C caller promises out is valid for writes.
@@ -1268,12 +1374,16 @@ pub extern "C" fn checked_double(x: i32, out: *mut i32) -> i32 {
 
 fn main() {
     let mut out = 0;
-    assert_eq!(checked_double(21, &mut out), 0);
+    // SAFETY: &mut out is valid for writes.
+    assert_eq!(unsafe { checked_double(21, &mut out) }, 0);
     assert_eq!(out, 42);
-    assert_eq!(checked_double(-1, &mut out), -1);
+    // SAFETY: as above.
+    assert_eq!(unsafe { checked_double(-1, &mut out) }, -1);
     println!("ok {out}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-09-unsafe-ffi --example s07_catch_unwind_boundary`
 
 The default panic hook still prints "negative input" to stderr, then the program prints `ok 42`. `AssertUnwindSafe` is fine here because nothing observes the closure's state after a panic. For the header side, cbindgen can generate a C header from these Rust declarations, the mirror image of bindgen.
 
@@ -1281,6 +1391,7 @@ The default panic hook still prints "negative input" to stderr, then the program
 
 - Taking a `#[repr(C)]` enum as a parameter from C: if C passes a value that is not a declared discriminant, Rust has an invalid value (UB). Take a `c_int` and convert with `match`.
 - Forgetting that `#[unsafe(no_mangle)]` names are global across the whole program. Prefix them (`counter_`, `mylib_`).
+- Exporting a safe `pub extern "C" fn` that dereferences a pointer argument. Mark it `unsafe` and document the contract.
 - Letting a panic reach `extern "C"`: it aborts the process. Use `catch_unwind` at the boundary, or `extern "C-unwind"` when the caller really can unwind.
 - Returning `CString::into_raw` memory and letting C call `free` on it. Export a matching `mylib_string_free`.
 
@@ -1288,7 +1399,14 @@ The default panic hook still prints "negative input" to stderr, then the program
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution. Every solution ends with a `main` full of `assert!`s and prints `ok`.
+Ordered from warm-up to harder. The exercises are real code in this package. Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a function (Exercise 3 is a type) with a doc comment and a `todo!()` body. Check your work with:
+
+```sh
+cargo test -p advanced-09-unsafe-ffi                       # your code: fails until you replace every todo!()
+cargo test -p advanced-09-unsafe-ffi --features solutions  # the reference solutions in src/solutions.rs
+```
+
+The tests in [`tests/exercises.rs`](tests/exercises.rs) count drops and reference counts, so a double drop or a leak fails them. They cannot detect every kind of UB: if you have Miri installed (`rustup +nightly component add miri`), `cargo +nightly miri test -p advanced-09-unsafe-ffi` checks your unsafe code much more thoroughly. Try each exercise before opening the solution.
 
 ### 1. Swap through raw pointers [Level 1]
 
@@ -1298,16 +1416,12 @@ Implement `swap_raw` without `std::mem::swap` or `ptr::swap`: use `ptr::read` an
 pub fn swap_raw<T>(a: &mut T, b: &mut T) {
     let pa: *mut T = a;
     let pb: *mut T = b;
-    todo!("swap through pa and pb with std::ptr::read / std::ptr::write")
-}
-
-fn main() {
-    let mut x = String::from("left");
-    let mut y = String::from("right");
-    swap_raw(&mut x, &mut y);
-    assert_eq!((x.as_str(), y.as_str()), ("right", "left"));
+    let _ = (pa, pb);
+    todo!("Exercise 1: swap through pa and pb with std::ptr::read / std::ptr::write")
 }
 ```
+
+▶ This is the stub in [src/exercises.rs](src/exercises.rs). Check your version with `cargo test -p advanced-09-unsafe-ffi`.
 
 <details>
 <summary>Hint</summary>
@@ -1335,18 +1449,9 @@ pub fn swap_raw<T>(a: &mut T, b: &mut T) {
         ptr::write(pb, tmp);
     }
 }
-
-fn main() {
-    let mut x = String::from("left");
-    let mut y = String::from("right");
-    swap_raw(&mut x, &mut y);
-    assert_eq!((x.as_str(), y.as_str()), ("right", "left"));
-    let (mut a, mut b) = (1, 2);
-    swap_raw(&mut a, &mut b);
-    assert_eq!((a, b), (2, 1));
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-09-unsafe-ffi --features solutions` ([src/solutions.rs](src/solutions.rs))
 
 Each of the two values is read exactly once and written exactly once, so ownership is conserved: nothing is dropped twice and nothing leaks. Non-overlap comes for free from the two `&mut` parameters, and nothing between the reads and writes can panic.
 
@@ -1354,21 +1459,17 @@ Each of the two values is read exactly once and written exactly once, so ownersh
 
 ### 2. Two mutable elements of one slice [Level 2]
 
-Implement `get_two_mut`, returning mutable references to two different elements. It must panic (not cause UB) if `i == j` or either index is out of bounds.
+Implement `get_two_mut`, returning mutable references to `v[i]` and `v[j]` (in that order) from a raw pointer, without `split_at_mut` or `get_disjoint_mut`. It must panic (not cause UB) if `i == j` or either index is out of bounds.
 
 ```rust
-/// Panics if i == j or either index is out of bounds.
+/// Panics (never UB) if `i == j` or either index is out of bounds.
 pub fn get_two_mut<T>(v: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
-    todo!()
-}
-
-fn main() {
-    let mut v = vec![1, 2, 3, 4];
-    let (a, b) = get_two_mut(&mut v, 3, 0);
-    std::mem::swap(a, b);
-    assert_eq!(v, [4, 2, 3, 1]);
+    let _ = (v, i, j);
+    todo!("Exercise 2: assert the preconditions, then build two &mut from a raw pointer")
 }
 ```
+
+▶ This is the stub in [src/exercises.rs](src/exercises.rs). Check your version with `cargo test -p advanced-09-unsafe-ffi`.
 
 <details>
 <summary>Hint</summary>
@@ -1390,57 +1491,66 @@ pub fn get_two_mut<T>(v: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
     // so nothing else can reach the slice while they live.
     unsafe { (&mut *p.add(i), &mut *p.add(j)) }
 }
-
-fn main() {
-    let mut v = vec![1, 2, 3, 4];
-    let (a, b) = get_two_mut(&mut v, 3, 0);
-    std::mem::swap(a, b);
-    assert_eq!(v, [4, 2, 3, 1]);
-    let r = std::panic::catch_unwind(|| {
-        let mut w = [0u8; 2];
-        let _ = get_two_mut(&mut w, 1, 1);
-    });
-    assert!(r.is_err());
-    // std has had this as a safe method since 1.86:
-    let [x, y] = v.get_disjoint_mut([0, 1]).unwrap();
-    *x += *y;
-    assert_eq!(v[0], 6);
-    println!("ok");
-}
 ```
 
-The asserts are what make the function sound: they rule out out-of-bounds pointers and two `&mut` to the same element. The standard library offers the same operation safely as `get_disjoint_mut`, which the solution also exercises.
+▶ Checked by `cargo test -p advanced-09-unsafe-ffi --features solutions` ([src/solutions.rs](src/solutions.rs))
+
+The asserts are what make the function sound: they rule out out-of-bounds pointers and two `&mut` to the same element. The standard library offers the same operation safely as `slice::get_disjoint_mut` (stable since 1.86), which returns a `Result` instead of panicking.
 
 </details>
 
 ### 3. A fixed-capacity ArrayVec [Level 3]
 
-Finish `ArrayVec<T, const N: usize>` backed by `[MaybeUninit<T>; N]`: `new`, `push` (returning `Err(value)` when full), `pop`, and a `Drop` impl that drops only the initialised elements. Prove it with a type that counts its drops.
+Finish `ArrayVec<T, const N: usize>` backed by `[MaybeUninit<T>; N]`: `new`, `push` (returning `Err(value)` when full), `pop`, and a `Drop` impl that drops only the initialised elements. The tests prove it with a type that counts its drops. (`len`, `is_empty` and `Default` are already written, so Clippy stays quiet.)
 
 ```rust
 use std::mem::MaybeUninit;
 
-/// Invariant: data[..len] is initialised, data[len..] is not.
+/// Invariant: `data[..len]` is initialised, `data[len..]` is not.
 pub struct ArrayVec<T, const N: usize> {
+    #[allow(dead_code)] // used once you implement the methods
     data: [MaybeUninit<T>; N],
     len: usize,
 }
 
 impl<T, const N: usize> ArrayVec<T, N> {
-    pub fn new() -> Self { todo!() }
-    pub fn len(&self) -> usize { self.len }
-    pub fn push(&mut self, value: T) -> Result<(), T> { todo!() }
-    pub fn pop(&mut self) -> Option<T> { todo!() }
+    /// An empty vector with room for `N` elements.
+    pub fn new() -> Self {
+        todo!("Exercise 3: an array of uninitialised slots and len 0")
+    }
+
+    /// Number of initialised elements.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// True when there are no elements.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Append `value`, or give it back as `Err(value)` when the vector is full.
+    pub fn push(&mut self, value: T) -> Result<(), T> {
+        let _ = value;
+        todo!("Exercise 3: write into the next slot")
+    }
+
+    /// Remove and return the last element.
+    pub fn pop(&mut self) -> Option<T> {
+        todo!("Exercise 3: shrink len first, then move the value out")
+    }
 }
 
-// impl<T, const N: usize> Drop for ArrayVec<T, N> { ... }
-
-fn main() {
-    let mut v: ArrayVec<String, 2> = ArrayVec::new();
-    v.push("a".into()).unwrap();
-    assert_eq!(v.pop().as_deref(), Some("a"));
+impl<T, const N: usize> Default for ArrayVec<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
+
+// Exercise 3: add `impl<T, const N: usize> Drop for ArrayVec<T, N>` here.
 ```
+
+▶ This is the stub in [src/exercises.rs](src/exercises.rs). Check your version with `cargo test -p advanced-09-unsafe-ffi`.
 
 <details>
 <summary>Hint</summary>
@@ -1453,22 +1563,34 @@ In `pop`, decrement `len` before `assume_init_read`, so the slot is no longer co
 <summary>Show solution</summary>
 
 ```rust
-use std::cell::Cell;
 use std::mem::MaybeUninit;
 
-/// Invariant: data[..len] is initialised, data[len..] is not.
+/// Invariant: `data[..len]` is initialised, `data[len..]` is not.
 pub struct ArrayVec<T, const N: usize> {
     data: [MaybeUninit<T>; N],
     len: usize,
 }
 
 impl<T, const N: usize> ArrayVec<T, N> {
+    /// An empty vector with room for `N` elements.
     pub fn new() -> Self {
-        Self { data: [const { MaybeUninit::uninit() }; N], len: 0 }
+        Self {
+            data: [const { MaybeUninit::uninit() }; N],
+            len: 0,
+        }
     }
+
+    /// Number of initialised elements.
     pub fn len(&self) -> usize {
         self.len
     }
+
+    /// True when there are no elements.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Append `value`, or give it back as `Err(value)` when the vector is full.
     pub fn push(&mut self, value: T) -> Result<(), T> {
         if self.len == N {
             return Err(value);
@@ -1477,6 +1599,8 @@ impl<T, const N: usize> ArrayVec<T, N> {
         self.len += 1;
         Ok(())
     }
+
+    /// Remove and return the last element.
     pub fn pop(&mut self) -> Option<T> {
         if self.len == 0 {
             return None;
@@ -1488,6 +1612,12 @@ impl<T, const N: usize> ArrayVec<T, N> {
     }
 }
 
+impl<T, const N: usize> Default for ArrayVec<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T, const N: usize> Drop for ArrayVec<T, N> {
     fn drop(&mut self) {
         for slot in &mut self.data[..self.len] {
@@ -1496,65 +1626,58 @@ impl<T, const N: usize> Drop for ArrayVec<T, N> {
         }
     }
 }
-
-struct Noisy<'a>(&'a Cell<u32>);
-impl Drop for Noisy<'_> {
-    fn drop(&mut self) {
-        self.0.set(self.0.get() + 1);
-    }
-}
-
-fn main() {
-    let drops = Cell::new(0);
-    {
-        let mut v: ArrayVec<Noisy, 4> = ArrayVec::new();
-        for _ in 0..3 {
-            assert!(v.push(Noisy(&drops)).is_ok());
-        }
-        assert_eq!(v.len(), 3);
-        let popped = v.pop().unwrap();
-        assert_eq!(drops.get(), 0); // moved out, not dropped yet
-        drop(popped);
-        assert_eq!(drops.get(), 1);
-        // v drops here with 2 live elements; the 2 uninit slots are untouched
-    }
-    assert_eq!(drops.get(), 3);
-
-    let mut full: ArrayVec<u8, 1> = ArrayVec::new();
-    full.push(1).unwrap();
-    assert_eq!(full.push(2), Err(2));
-    assert_eq!(full.pop(), Some(1));
-    assert_eq!(full.pop(), None);
-    println!("ok");
-}
 ```
 
-The single invariant (slots below `len` are initialised, slots above are not) is kept by every method, and `len` is private, so `Drop` can trust it. The counts prove that a popped value is moved out rather than dropped, and that the two never-written slots are never touched.
+▶ Checked by `cargo test -p advanced-09-unsafe-ffi --features solutions` ([src/solutions.rs](src/solutions.rs))
+
+The single invariant (slots below `len` are initialised, slots above are not) is kept by every method, and `len` is private, so `Drop` can trust it. The drop-counting tests prove that a popped value is moved out rather than dropped, and that the never-written slots are never touched.
 
 </details>
 
 ### 4. A Rust closure as a C callback [Level 4]
 
-C's `for_each_i32` from section 6 only takes an `extern "C" fn` plus a `void *`. Write a safe generic wrapper `for_each_until` that accepts any `FnMut(i32) -> bool`. A panic inside the closure must not unwind through the C frame, yet must still reach the Rust caller. The solution includes a Rust stand-in for the C function with the same ABI, so it runs in the Playground; with a C compiler, delete the stand-in and link `libgeom.a` instead (both versions were tested).
+C's `for_each_i32` from section 6 only takes an `extern "C" fn` plus a `void *`. Write a safe generic wrapper `for_each_until` that accepts any `FnMut(i32) -> bool`. A panic inside the closure must not unwind through the C frame, yet must still reach the Rust caller. `src/exercises.rs` provides `for_each_i32` as a Rust stand-in for the C function with the same ABI, so the exercise runs without a C compiler. The trampoline works unchanged against the real C function: replace the stand-in with the `#[link(name = "geom", kind = "static")] unsafe extern "C"` declaration from section 6 and link `libgeom.a` (we checked that version too).
 
 ```rust
 use std::ffi::c_void;
 
-type VisitFn = extern "C" fn(value: i32, user: *mut c_void) -> i32;
+/// The callback type of the C function `for_each_i32` (`visit_fn` in `c/geom.c`).
+pub type VisitFn = extern "C" fn(value: i32, user: *mut c_void) -> i32;
 
-// The C side (geom.c from section 6), or a Rust stand-in with the same ABI.
-unsafe extern "C" {
-    fn for_each_i32(data: *const i32, len: usize, f: VisitFn, user: *mut c_void) -> usize;
+/// A Rust stand-in for `for_each_i32` from `c/geom.c`, with the same C ABI, so that
+/// this exercise runs without a C compiler. Calls `f(data[i], user)` for each element
+/// until it returns nonzero, and returns how many calls returned 0.
+///
+/// # Safety
+/// `data` must be valid for `len` reads, and `user` must be what `f` expects.
+pub unsafe extern "C" fn for_each_i32(
+    data: *const i32,
+    len: usize,
+    f: VisitFn,
+    user: *mut c_void,
+) -> usize {
+    let mut ok = 0;
+    for i in 0..len {
+        // SAFETY: the caller promises data is valid for len reads.
+        if f(unsafe { *data.add(i) }, user) != 0 {
+            break;
+        }
+        ok += 1;
+    }
+    ok
 }
 
-/// Calls f on each element until it returns false; returns how many returned true.
-/// A panic inside f must not unwind through the C frame, but must still reach the caller.
+/// Call `f` on each element of `data` through [`for_each_i32`] until it returns
+/// `false`; return how many calls returned `true`. A panic inside `f` must not
+/// unwind through the `extern "C"` frame, yet must still reach the caller with
+/// its original payload.
 pub fn for_each_until<F: FnMut(i32) -> bool>(data: &[i32], f: F) -> usize {
-    todo!()
+    let _ = (data, f);
+    todo!("Exercise 4: a generic extern \"C\" trampoline plus catch_unwind / resume_unwind")
 }
-
-fn main() {}
 ```
+
+▶ This is the stub in [src/exercises.rs](src/exercises.rs). Check your version with `cargo test -p advanced-09-unsafe-ffi`.
 
 <details>
 <summary>Hint</summary>
@@ -1571,12 +1694,19 @@ use std::any::Any;
 use std::ffi::c_void;
 use std::panic::{self, AssertUnwindSafe};
 
-type VisitFn = extern "C" fn(value: i32, user: *mut c_void) -> i32;
+/// The callback type of the C function `for_each_i32` (`visit_fn` in `c/geom.c`).
+pub type VisitFn = extern "C" fn(value: i32, user: *mut c_void) -> i32;
 
-// Stand-in for the C function from geom.c, with the same ABI, so this runs in
-// the Playground. With a C compiler, delete it and link libgeom instead.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn for_each_i32(data: *const i32, len: usize, f: VisitFn, user: *mut c_void) -> usize {
+/// A Rust stand-in for `for_each_i32` from `c/geom.c`, with the same C ABI.
+///
+/// # Safety
+/// `data` must be valid for `len` reads, and `user` must be what `f` expects.
+pub unsafe extern "C" fn for_each_i32(
+    data: *const i32,
+    len: usize,
+    f: VisitFn,
+    user: *mut c_void,
+) -> usize {
     let mut ok = 0;
     for i in 0..len {
         // SAFETY: the caller promises data is valid for len reads.
@@ -1606,34 +1736,26 @@ extern "C" fn trampoline<F: FnMut(i32) -> bool>(value: i32, user: *mut c_void) -
     }
 }
 
-/// Safe wrapper: calls f on each element until it returns false.
 pub fn for_each_until<F: FnMut(i32) -> bool>(data: &[i32], f: F) -> usize {
     let mut state = State { f, panic: None };
     // SAFETY: data is valid for data.len() reads; trampoline::<F> matches VisitFn
     // and only casts user back to State<F>; state outlives the call.
     let n = unsafe {
-        for_each_i32(data.as_ptr(), data.len(), trampoline::<F>, (&raw mut state).cast())
+        for_each_i32(
+            data.as_ptr(),
+            data.len(),
+            trampoline::<F>,
+            (&raw mut state).cast(),
+        )
     };
     if let Some(payload) = state.panic {
         panic::resume_unwind(payload); // re-raise on the Rust side
     }
     n
 }
-
-fn main() {
-    let mut seen = Vec::new();
-    let n = for_each_until(&[1, 2, 3, 4], |x| {
-        seen.push(x);
-        x < 3
-    });
-    assert_eq!(n, 2);
-    assert_eq!(seen, [1, 2, 3]);
-
-    let r = panic::catch_unwind(|| for_each_until(&[1], |_| panic!("inside callback")));
-    assert!(r.is_err());
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-09-unsafe-ffi --features solutions` ([src/solutions.rs](src/solutions.rs))
 
 Monomorphising the trampoline gives one C-compatible function per closure type, so the cast from `*mut c_void` back to `State<F>` is always to the right type. The panic is caught inside the `extern "C"` frame (so the process never aborts) and re-raised on the Rust side once C has returned normally.
 
@@ -1643,13 +1765,13 @@ Monomorphising the trampoline gives one C-compatible function per closure type, 
 
 ## Recap cheat sheet
 
-- \*\*What unsafe is:\*\* five extra operations plus your promise that their preconditions hold. Borrow checking, type checking, and bounds checks keep running.
-- \*\*Two roles:\*\* `unsafe fn` and `unsafe trait` declare a contract (`# Safety` docs); `unsafe { }` and `unsafe impl` discharge it (`// SAFETY:` comments).
-- \*\*Raw pointers:\*\* safe to create, unsafe to dereference. Prefer `&raw const`/`&raw mut`, `NonNull`, `read_unaligned`, and `wrapping_add` for addresses only.
-- \*\*UB:\*\* no meaning at all. Invalid values, bad accesses, aliasing violations, data races, wrong ABI. Use `MaybeUninit`, avoid `transmute` when a safe method exists, and run tests under Miri.
-- \*\*Soundness:\*\* no safe caller can cause UB. Asserts and private fields are part of the proof; audit the whole module.
-- \*\*FFI in:\*\* `unsafe extern "C"`, `safe fn` only for functions sound on every input, `c".."`, `CStr`/`CString`, matching allocators, `#[repr(C)]`.
-- \*\*FFI out:\*\* `#[unsafe(no_mangle)] pub extern "C" fn`, opaque `Box::into_raw` handles with a free function, `Option<extern "C" fn>`, `catch_unwind` at every entry point.
+- **What unsafe is:** five extra operations plus your promise that their preconditions hold. Borrow checking, type checking, and bounds checks keep running.
+- **Two roles:** `unsafe fn` and `unsafe trait` declare a contract (`# Safety` docs); `unsafe { }` and `unsafe impl` discharge it (`// SAFETY:` comments).
+- **Raw pointers:** safe to create, unsafe to dereference. Prefer `&raw const`/`&raw mut`, `NonNull`, `read_unaligned`, and `wrapping_add` for addresses only.
+- **UB:** no meaning at all. Invalid values, bad accesses, aliasing violations, data races, wrong ABI. Use `MaybeUninit`, avoid `transmute` when a safe method exists, and run tests under Miri.
+- **Soundness:** no safe caller can cause UB. Asserts and private fields are part of the proof; audit the whole module.
+- **FFI in:** `unsafe extern "C"`, `safe fn` only for functions sound on every input, `c".."`, `CStr`/`CString`, matching allocators, `#[repr(C)]`.
+- **FFI out:** `#[unsafe(no_mangle)] pub extern "C" fn` (`pub unsafe extern "C" fn` when it dereferences pointer arguments), opaque `Box::into_raw` handles with a free function, `Option<extern "C" fn>`, `catch_unwind` at every entry point.
 
 | Operation | Needs unsafe? | Notes |
 |---|---|---|

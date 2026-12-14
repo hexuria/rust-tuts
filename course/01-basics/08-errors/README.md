@@ -2,9 +2,17 @@
 
 # Option, Result and error handling
 
-Rust puts absence and failure into the type system, so the compiler makes you deal with them. This deep dive covers the combinator APIs, the `?` operator, custom error types and when a panic is the right call. Every snippet compiles on the 2021 edition; try them in the [Rust Playground](https://play.rust-lang.org/).
+Rust puts absence and failure into the type system, so the compiler makes you deal with them. This deep dive covers the combinator APIs, the `?` operator, custom error types and when a panic is the right call. Every code block is backed by a file in this crate that is checked with rustc 1.97 on the 2024 edition; you can also try them in the [Rust Playground](https://play.rust-lang.org/).
 
 **Sections:** [1 · No null, no exceptions](#why) · [2 · Option API](#option) · [3 · Result API](#result) · [4 · The ? operator](#question) · [5 · Custom errors & From](#custom) · [6 · main and Box<dyn Error>](#main) · [7 · Collecting Results](#collect) · [8 · panic! vs Result](#panic) · [Exercises](#exercises) · [Cheat sheet](#recap)
+
+## How to use this lesson
+
+- Every runnable code block is an example in [`examples/`](examples/). The line under each block gives the command, for example `cargo run -p basics-08-errors --example s02_option_combinators`. Examples that panic or exit with an error on purpose say so.
+- Every block that is meant to fail to compile is a file in [`snippets/`](snippets/) whose header names the error it must produce. To see the full compiler message, run `rustc --edition 2024 snippets/<name>.rs`.
+- Quiz answers link to the file that proves them, so open the answer first.
+- The exercises are in [`src/exercises.rs`](src/exercises.rs). Run `cargo test -p basics-08-errors` until it passes. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p basics-08-errors --features solutions`).
+- `cargo xtask check course/01-basics/08-errors` checks every example, snippet and test of this lesson.
 
 <a id="why"></a>
 
@@ -30,8 +38,13 @@ fn main() {
     }
     let r: Result<i32, _> = "42".parse::<i32>();
     // "42".parse::<i32>();   // warning: unused `Result` that must be used
+    println!("{r:?}");                      // Ok(42)
 }
 ```
+
+▶ Run: `cargo run -p basics-08-errors --example s01_option_instead_of_null`
+
+▶ The commented-out line compiles with a warning: [snippets/s01_unused_result_warns.rs](snippets/s01_unused_result_warns.rs)
 
 > **Zero cost:** `Option<&T>`, `Option<Box<T>>` and `Option<NonZeroU32>` are the same size as the inner type, because `None` is stored in the niche (the null pointer or zero). You get null's representation without null's unsafety.
 
@@ -51,7 +64,9 @@ let x: i32 = maybe + 1;
 
 **B.** Compile error: you can't add an integer to an `Option<i32>`
 
-Right. There's no implicit unwrapping. `Option<i32>` doesn't implement `Add<i32>`, so this is error E0369. You'd write `maybe.map(|v| v + 1)` or decide on a default.
+Right. There's no implicit unwrapping. `Option<i32>` doesn't implement `Add<i32>`, so this is error E0369 ("cannot add `{integer}` to `Option<i32>`"). You'd write `maybe.map(|v| v + 1)` or decide on a default.
+
+▶ Must fail with E0369: [snippets/quiz_s01_option_plus_int.rs](snippets/quiz_s01_option_plus_int.rs)
 
 </details>
 
@@ -93,6 +108,8 @@ let mut slot = Some(5);
 let got = slot.take();                                   // got = Some(5), slot = None
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s02_option_combinators` (it defines `find_user` from Section 1 and prints every value)
+
 ### Borrowing instead of moving: as\_ref and as\_deref
 
 `map` takes `self`, so calling it on an `Option<String>` moves the `String`. `as_ref()` turns `&Option<T>` into `Option<&T>`; `as_deref()` goes one step further via `Deref`, giving `Option<&str>` from `Option<String>` (or `Option<&[T]>` from `Option<Vec<T>>`).
@@ -110,6 +127,8 @@ match name.as_deref() {
     None => {}
 }
 ```
+
+▶ Run: `cargo run -p basics-08-errors --example s02_as_ref_as_deref`
 
 **Quiz:** Predict the output (the function prints when called):
 
@@ -130,7 +149,9 @@ println!("{a} {b}");
 
 **B.** `computing...` once, then `1 1`
 
-Right. Arguments are evaluated before the call, so `unwrap_or(expensive())` always runs `expensive`, even though the value is thrown away. `unwrap_or_else` takes a closure (here a function item) and calls it only on `None`. Clippy's `or_fun_call` lint flags the eager form.
+Right. Arguments are evaluated before the call, so `unwrap_or(expensive())` always runs `expensive`, even though the value is thrown away. `unwrap_or_else` takes a closure (here a function item) and calls it only on `None`. Clippy's `or_fun_call` lint flags the eager form, but it is not enabled by default; turn it on with `#![warn(clippy::or_fun_call)]`.
+
+▶ Run: `cargo run -p basics-08-errors --example quiz_s02_eager_vs_lazy_default`
 
 </details>
 
@@ -150,7 +171,9 @@ println!("{len:?} {name:?}");
 
 **B.** No: E0382, `name` was moved by `map`
 
-Right. `Option::map` takes `self` by value, and `Option<String>` isn't `Copy`. The compiler even suggests the fix: `name.as_ref().map(|s| s.len())`.
+Right. `Option::map` takes `self` by value, and `Option<String>` isn't `Copy`. The compiler even suggests the fix ("consider calling `.as_ref()` to borrow the value's contents"): `name.as_ref().map(|s| s.len())`.
+
+▶ Must fail with E0382: [snippets/quiz_s02_map_moves_option.rs](snippets/quiz_s02_map_moves_option.rs)
 
 </details>
 
@@ -192,6 +215,8 @@ println!("{}", "999".parse::<u8>().unwrap_err());  // number too large to fit in
 println!("{:?}", "abc".parse::<i32>());            // Err(ParseIntError { kind: InvalidDigit })
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s03_result_combinators`
+
 | Want | Option | Result |
 |---|---|---|
 | Transform success | `map` | `map` |
@@ -219,6 +244,8 @@ let m: Result<i32, usize> = Ok::<i32, String>(5).map_err(|e| e.len());
 
 Right. `map_err` only touches the `Err` side; the closure isn't called. The type changes from `Result<i32, String>` to `Result<i32, usize>`, but the value stays `Ok(5)`.
 
+▶ Run: `cargo run -p basics-08-errors --example quiz_s03_map_err_on_ok`
+
 </details>
 
 ### Pitfalls
@@ -240,6 +267,8 @@ match expr {
 }
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s04_question_mark_desugared` (the match placed inside a small function)
+
 On `Option`, `None` returns `None`. The enclosing function's return type decides which is allowed: `?` on a `Result` needs a function returning `Result`, `?` on an `Option` needs one returning `Option`. (Formally this is the unstable `Try`/`FromResidual` machinery; closures and `async` blocks count as their own "function".)
 
 ```rust
@@ -260,6 +289,8 @@ fn initials(full: &str) -> Option<String> {
 // initials("Grace Hopper") == Some("GH"), initials("Cher") == None
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s04_question_mark`
+
 ### Mixing the two: convert explicitly
 
 `?` never silently converts between `Option` and `Result`. Use `ok_or`/`ok_or_else` to go Option → Result, and `.ok()` to go Result → Option:
@@ -277,6 +308,8 @@ fn parse_opt(s: &str) -> Option<i32> {
 }
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s04_option_result_conversion`
+
 **Quiz:** Without the `.ok_or_else(..)` line, i.e. `let x = v.iter().find(|n| *n % 2 == 0)?;` inside `first_even`, what happens?
 
 - **A.** It compiles; `None` becomes `Err(String::new())`
@@ -288,7 +321,9 @@ fn parse_opt(s: &str) -> Option<i32> {
 
 **B.** Compile error E0277: `?` on an `Option` in a function that returns `Result`
 
-Right. rustc says: "the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`", and suggests "use `.ok\_or(...)?` to provide an error compatible with `Result<i32, String>`".
+Right. rustc says: "the `?` operator can only be used on `Result`s, not `Option`s, in a function that returns `Result`", and suggests "use `.ok_or(...)?` to provide an error compatible with `Result<i32, String>`".
+
+▶ Must fail with E0277: [snippets/quiz_s04_option_question_in_result_fn.rs](snippets/quiz_s04_option_question_in_result_fn.rs)
 
 </details>
 
@@ -315,12 +350,14 @@ println!("{:?}", f());
 
 Right. `None?` returns `None` from `f` immediately, so `"reached"` never prints.
 
+▶ Run: `cargo run -p basics-08-errors --example quiz_s04_none_question_returns_early`
+
 </details>
 
 ### Pitfalls
 
 - `?` inside a closure returns from the *closure*, not the outer function. In `.map(|s| s.parse::<i32>()?)` the closure would need to return a `Result` itself.
-- Using `?` in a plain `fn main()` fails with "cannot use the `?` operator in a function that returns `()`". See Section 6.
+- Using `?` in a plain `fn main()` fails with E0277, "cannot use the `?` operator in a function that returns `()`" ([snippets/s04_question_mark_in_unit_main.rs](snippets/s04_question_mark_in_unit_main.rs)). See Section 6.
 
 <a id="custom"></a>
 
@@ -374,6 +411,9 @@ fn read_count(path: &str) -> Result<i64, AppError> {
 
 With a file containing `41`: `Ok(41)`. A missing file prints (via `Display`) `I/O error: No such file or directory (os error 2)` on Linux; a file containing `forty` prints `parse error: invalid digit found in string`.
 
+▶ Run: `cargo run -p basics-08-errors --example s05_custom_error_enum` (it writes the two files to a temporary directory and shows all three cases, plus the `source()` of the parse error)
+
+
 ### Variants with context, and errors you construct yourself
 
 Not every variant wraps another error. When you need extra context (which key? which line?), `map_err` builds the variant by hand and `?` then has nothing to convert:
@@ -400,6 +440,8 @@ fn port(raw: Option<&str>) -> Result<u16, ConfigError> {
 }
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s05_error_with_context` (it includes the `Display` and `Error` impls and prints one line per error case)
+
 > **Display convention:** error messages are lowercase, without trailing punctuation, and don't repeat the source's message if `source()` returns it. Reporters (like `anyhow`'s `{:#}`) walk the `source()` chain and join the pieces; duplicating text makes them stutter. (The `AppError` example above includes the inner message for readability in a minimal program; pick one style and stay consistent.)
 
 **Quiz:** If you delete `impl From<ParseIntError> for AppError`, what happens to `read_count`?
@@ -414,6 +456,8 @@ fn port(raw: Option<&str>) -> Result<u16, ConfigError> {
 **B.** Compile error: "`?` couldn't convert the error to `AppError`"
 
 Right. It's E0277: "the trait `From<ParseIntError>` is not implemented for `AppError`", with a note that "the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait". Variant shapes are never inspected.
+
+▶ Must fail with E0277: [snippets/quiz_s05_missing_from_impl.rs](snippets/quiz_s05_missing_from_impl.rs)
 
 </details>
 
@@ -450,6 +494,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s06_main_returns_result` (it fails on purpose with exit status 1; the checker only builds it)
+
 Output on stderr when `missing.txt` doesn't exist (exit status 1):
 
 ```text
@@ -468,6 +514,8 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn Error>> { /* real work with ? */ Ok(()) }
 ```
+
+▶ Run: `cargo run -p basics-08-errors --example s06_friendly_main`
 
 **Quiz:** `ConfigError` derives `Debug` and its `Display` prints `` missing key `port` ``. What does this program print?
 
@@ -488,6 +536,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 **B.** `Error: Missing("port")`
 
 Right. Returning `Err` from `main` uses `Debug`, not `Display`, and isn't a panic: it prints `Error: Missing("port")` to stderr and exits with status 1 (a panic exits with 101).
+
+▶ Run: `cargo run -p basics-08-errors --example quiz_s06_main_err_uses_debug` (it fails on purpose with exit status 1; the checker only builds it)
 
 </details>
 
@@ -528,6 +578,8 @@ let oks: Vec<i32> = oks.into_iter().map(Result::unwrap).collect();          // [
 let errs: Vec<ParseIntError> = errs.into_iter().map(Result::unwrap_err).collect(); // 1 error
 ```
 
+▶ Run: `cargo run -p basics-08-errors --example s07_collect_results`
+
 **Quiz:** `parse_logged` prints `parsing {s}` and then parses. What's printed?
 
 ```rust
@@ -545,6 +597,8 @@ println!("{r:?}");
 **B.** `parsing 1`, `parsing x`, then `Err(ParseIntError { kind: InvalidDigit })`
 
 Right. Iterators are lazy and collecting into `Result` stops at the first `Err`, so `"y"` is never parsed. The partial vector is discarded.
+
+▶ Run: `cargo run -p basics-08-errors --example quiz_s07_collect_short_circuits`
 
 </details>
 
@@ -576,13 +630,17 @@ let p: u16 = "80a".parse().expect("PORT must be a number");
 panic!("invariant broken: {} items, expected {}", 3, 4);
 ```
 
-The full stderr output for the `expect` case looks like this (newer toolchains also print the thread id after `'main'`):
+▶ Run each one (they panic on purpose, exit status 101): `cargo run -p basics-08-errors --example s08_panic_unwrap_none`, `--example s08_panic_unwrap_err`, `--example s08_panic_expect`, `--example s08_panic_macro`
+
+The full stderr output for the `expect` case, from rustc 1.97, looks like this:
 
 ```text
-thread 'main' panicked at src/main.rs:2:40:
+thread 'main' (6463) panicked at course/01-basics/08-errors/examples/s08_panic_expect.rs:6:32:
 PORT must be a number: ParseIntError { kind: InvalidDigit }
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 ```
+
+The number after `'main'` is the thread id (it changes on every run), and the location is the file, line and column of the call that panicked.
 
 ### When unwrap and expect are acceptable
 
@@ -642,9 +700,15 @@ Right. The argument is a constant that can never be zero, so the `None` branch i
 
 ## Graded exercises
 
-Each solution compiles on the 2021 edition. Try it first, then open the hint, then the solution.
+Each exercise is a `todo!()` stub in [`src/exercises.rs`](src/exercises.rs). Try it first, then open the hint, then the solution. Check your work with:
 
-### 1 · Warm-up: middle name with ? on Option
+```sh
+cargo test -p basics-08-errors
+```
+
+The reference solutions are in [`src/solutions.rs`](src/solutions.rs); `cargo test -p basics-08-errors --features solutions` runs the same tests against them.
+
+### 1. Middle name with ? on Option [Warm-up]
 
 Write `fn middle_name(full: &str) -> Option<&str>` that returns the middle word only when the name has exactly three words. `"John Ronald Tolkien"` → `Some("Ronald")`; `"Ada Lovelace"` and `"a b c d"` → `None`.
 
@@ -669,9 +733,11 @@ fn middle_name(full: &str) -> Option<&str> {
 }
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs).
+
 </details>
 
-### 2 · Easy-medium: key=value lines
+### 2. key=value lines [Easy-medium]
 
 Write `fn parse_kv(line: &str) -> Result<(String, i32), String>`. `" retries = 3 "` → `Ok(("retries", 3))`. A line without `=`, an empty key, or a non-numeric value returns a descriptive `Err`.
 
@@ -698,11 +764,13 @@ fn parse_kv(line: &str) -> Result<(String, i32), String> {
 // parse_kv("retries=x") == Err("bad value for retries: invalid digit found in string")
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs). The tests check that each bad line gives an `Err`, and that a bad value's message names the key, not the exact wording.
+
 </details>
 
-### 3 · Medium: a custom error for hex colours
+### 3. A custom error for hex colours [Medium]
 
-Parse `"#ff8000"` into `(255, 128, 0)`. Define `enum ColorError { MissingHash, WrongLength(usize), BadHex(ParseIntError) }` with `Display`, `Error` (with `source`) and `From<ParseIntError>`, so the body can use plain `?` on `u8::from_str_radix`.
+Parse `"#ff8000"` into `(255, 128, 0)`. Define `enum ColorError { MissingHash, WrongLength(usize), BadHex(ParseIntError) }` with `Display`, `Error` (with `source`) and `From<ParseIntError>`, so the body can use plain `?` on `u8::from_str_radix`. In the crate the enum is given, with `todo!()` bodies for the three impls.
 
 <details>
 <summary>Hint</summary>
@@ -755,9 +823,11 @@ fn parse_rgb(s: &str) -> Result<(u8, u8, u8), ColorError> {
 // parse_rgb("#gg0000") -> "invalid hex digit", source: "invalid digit found in string"
 ```
 
+Tested in [src/solutions.rs](src/solutions.rs), including `"#ééé"` (6 bytes but 3 chars), which the ASCII check rejects before slicing could panic. One quirk to know: `from_str_radix` accepts a leading `+`, so `"#+f8000"` parses as `(15, 128, 0)`. A stricter parser would check `hex.bytes().all(|b| b.is_ascii_hexdigit())` first.
+
 </details>
 
-### 4 · Harder: sum a file's lines with line numbers in errors
+### 4. Sum a file's lines with line numbers in errors [Harder]
 
 Write `fn sum_lines(text: &str) -> Result<i64, Box<dyn Error>>`. Skip blank lines; fail on the first bad line with a message like `line 2: invalid digit found in string`. Use a single iterator chain that collects into a `Result`, then call it from a `main` that returns `Result`.
 
@@ -792,6 +862,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 ```
+
+`sum_lines` is tested in [src/solutions.rs](src/solutions.rs); the three values printed by this `main` are cases in [tests/exercises.rs](tests/exercises.rs).
 
 </details>
 

@@ -1,0 +1,12 @@
+[package]
+name = "patterns-08-observer"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Observer: callbacks, Weak and channels"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-08-observer --features solutions
+solutions = []
+
+[dependencies]

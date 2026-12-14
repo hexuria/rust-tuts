@@ -1,0 +1,12 @@
+[package]
+name = "basics-07-structs-enums"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Structs, enums and pattern matching"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-07-structs-enums --features solutions
+solutions = []
+
+[dependencies]

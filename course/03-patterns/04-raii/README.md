@@ -4,6 +4,16 @@
 
 In Rust, RAII is not a pattern you opt into: it is what ownership does. This page is about using it on purpose. You will learn the exact drop order rules, how guards like `MutexGuard` and `RefMut` turn a lifetime into a critical section, what the 2024 edition changed about temporaries, how to write defer, restore and transaction guards, how destructors meet panics, why leaking is safe (and what that forbids), and where `Drop` stops being enough. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is the Cargo package `patterns-04-raii` (run the commands from the repository root).
+
+- Every runnable code block is an example in [examples/](examples/). The line under the block names it: `cargo run -p patterns-04-raii --example <name>`. Examples with deterministic output record it in an `// expect-stdout:` header; examples that are meant to panic say `// expect: panic`.
+- Every block that must fail to compile (or warn) is in [snippets/](snippets/), with the error it must produce in its first lines. For quizzes the link sits inside the answer, so it does not give the answer away.
+- The edition 2021 behaviour this page mentions (Section 4) was checked by compiling the same examples with `rustc --edition 2021`; the course itself builds everything with edition 2024.
+- The exercises of Section 9 are in [src/exercises.rs](src/exercises.rs): fill in the `todo!()`s and run `cargo test -p patterns-04-raii`. Reference solutions are in [src/solutions.rs](src/solutions.rs) (`cargo test -p patterns-04-raii --features solutions`).
+- `cargo xtask check course/03-patterns/04-raii` runs every example, compiles every snippet and runs the tests against the solutions.
+
 **Sections:** [1 · RAII in Rust](#s1) · [2 · Drop order](#s2) · [3 · Guards](#s3) · [4 · Temporaries and 2024](#s4) · [5 · Your own guards](#s5) · [6 · Panics and unwinding](#s6) · [7 · Leaks are safe](#s7) · [8 · Limits of Drop](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -49,6 +59,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s01_conn_every_exit_path`
+
 ```text
 open db
 open cache
@@ -73,7 +85,7 @@ Most std handles release something on drop, but not all of them do the "obvious"
 |---|---|
 | `Box`, `Vec`, `String` | Drops the contents, then frees the heap allocation. |
 | `File`, `TcpStream` | Closes the file descriptor or socket. Errors from closing are ignored (see Section 8). |
-| `MutexGuard`, `RwLock` guards | Unlocks. If the thread is panicking, a `Mutex` is also marked poisoned. |
+| `MutexGuard`, `RwLock` guards | Unlocks. If the thread is panicking, the lock is also marked poisoned (for an `RwLock`, only by a write guard). |
 | `Ref`, `RefMut` | Gives the borrow back to the `RefCell`. |
 | `Rc`, `Arc` | Decrements the strong count; drops the value when it reaches zero. |
 | `mpsc::Sender` | When the last sender is gone, the receiver's `recv()` returns `Err`. Dropping is how you say "no more messages". |
@@ -114,6 +126,8 @@ fn main() {
 
 Right. Each iteration is its own scope, so `_c` is dropped at the end of every iteration, and `break` is just another exit from that scope: `close b` still runs.
 
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s01_break_in_loop`
+
 </details>
 
 **Quiz:** What does this print?
@@ -142,6 +156,8 @@ fn main() {
 **B.** open a, close a, open b, work, close b
 
 Right. `_` is not a variable, it is a pattern that binds nothing. The value is a temporary, so it is dropped at the end of the `let` statement. `_b` is a real binding (the underscore only silences the unused warning) and lives to the end of `main`.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s01_let_underscore_temp`
 
 </details>
 
@@ -178,6 +194,8 @@ fn main() {
     let _ = (&p, &t, &arr);
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s02_drop_order_rules`
 
 ```text
 drop underscore
@@ -272,6 +290,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s02_worker_pool_drop`
+
 Swap the two steps in `drop` and the program hangs forever: each worker waits for a message that can never arrive because the pool still holds the sender. Notice also the comment in the worker loop. Writing `let job = rx.lock().unwrap().recv();` releases the lock at the semicolon, so other workers can receive while this one works. Matching directly on `rx.lock().unwrap().recv()` would hold the lock for the whole match (Section 4).
 
 **Quiz:** What does this print, line by line?
@@ -309,6 +329,8 @@ fn main() {
 
 Right. Locals go in reverse (`_b`, `_car`, `_a`). For the car, its own `Drop::drop` runs first with the fields still alive, then the fields are dropped in declaration order.
 
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s02_struct_drop_first`
+
 </details>
 
 **Quiz:** What does this print?
@@ -337,6 +359,8 @@ fn main() {
 **B.** after let \_, end, b, a
 
 Right. `let _ = a;` does not move `a` at all: the `_` pattern binds nothing, so the place expression `a` is never read. `a` lives on. `let _c = b;` does move `b` into `_c`, which was declared after `a` and so is dropped first.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s02_let_underscore_place`
 
 </details>
 
@@ -371,6 +395,8 @@ fn main() {
 
 Right. `p.x = N("x2")` reinitializes a moved-out field, so there is nothing to drop. `p.y = N("y2")` overwrites a live value, so `y1` is dropped right there. Then `taken` (x1) is dropped explicitly, and at the end `p` drops its fields in order.
 
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s02_partial_move_assign`
+
 </details>
 
 <a id="s3"></a>
@@ -402,7 +428,9 @@ fn main() {
 }
 ```
 
-The scope of the guard is the critical section. Three ways to keep it short: a block, a one-statement temporary, or an explicit `drop(guard)`. `drop` is not magic: `std::mem::drop` is literally `pub fn drop<T>(_x: T) {}`. Moving the guard into a function that ends immediately is what releases it.
+▶ Run: `cargo run -p patterns-04-raii --example s03_mutex_guard_scope`
+
+The scope of the guard is the critical section. Three ways to keep it short: a block, a one-statement temporary, or an explicit `drop(guard)`. `drop` is not magic: `std::mem::drop` has an empty body (it is essentially `pub fn drop<T>(_x: T) {}`; in current std it is also declared `const`). Moving the guard into a function that ends immediately is what releases it.
 
 ### Holding a guard too long
 
@@ -420,6 +448,8 @@ fn main() {
     }
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s03_refcell_for_loop_panic`
 
 ```text
 thread 'main' (9969) panicked at src/main.rs:7:19:
@@ -463,6 +493,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s03_ref_map_projection`
+
 > A `std::sync::MutexGuard` is `!Send`, so holding one across an `.await` makes the future `!Send`, and a multithreaded executor will reject it. That compile error is really a design hint: release the guard before awaiting, or use an async-aware mutex whose guard is meant to be held across awaits.
 
 **Quiz:** Does this compile, and if so what does it print?
@@ -488,6 +520,8 @@ fn main() {
 
 Right. The guard would be dropped immediately, which is almost always a bug, so rustc has the deny-by-default lint `let_underscore_lock`: "error: non-binding let on a synchronization lock". It suggests `let _unused = ...` to hold it or `drop(...)` to make the immediate release explicit.
 
+▶ Must fail to compile: [snippets/quiz_s03_let_underscore_lock.rs](snippets/quiz_s03_let_underscore_lock.rs)
+
 </details>
 
 **Quiz:** What happens here?
@@ -511,6 +545,8 @@ fn main() {
 **B.** Panics with "RefCell already borrowed"
 
 Right. The `Ref` returned by `borrow()` is a temporary, and temporaries live until the end of the enclosing statement, not until the method call that used them returns. So it is still alive when `borrow_mut()` runs. The borrow checker cannot see this: `RefCell` moves the check to run time.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s03_two_guards_one_statement`
 
 </details>
 
@@ -538,6 +574,8 @@ fn main() {
     println!("{:?}", d.borrow());
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s04_if_let_else_2024`
 
 ```text
 pushed
@@ -570,6 +608,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s04_tail_expr_2024`
+
 In 2024 it compiles and prints `3`. In 2021 rustc reports:
 
 ```text
@@ -590,7 +630,7 @@ error[E0597]: `c` does not live long enough
   | ... and the borrow might be used here, when that temporary is dropped and runs the destructor for type `Ref<'_, String>`
 ```
 
-The same change reorders drops you can observe: in 2024 the tail expression's temporaries are dropped *before* the block's locals, in 2021 after them. Quiz 9 shows it. When migrating, `cargo fix --edition` uses the `if_let_rescope` and `tail_expr_drop_order` lints (both in the `rust-2024-compatibility` group) to flag code whose drop timing changes.
+The same change reorders drops you can observe: in 2024 the tail expression's temporaries are dropped *before* the block's locals, in 2021 after them. The second quiz at the end of this section shows it. When migrating, `cargo fix --edition` uses the `if_let_rescope` and `tail_expr_drop_order` lints (both in the `rust-2024-compatibility` group) to flag code whose drop timing changes.
 
 ### Not changed: `match` and `while let` keep the guard
 
@@ -608,6 +648,8 @@ fn main() {
     println!("{:?}", c.borrow());
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s04_match_scrutinee_panic`
 
 ```text
 thread 'main' (7739) panicked at src/main.rs:6:16:
@@ -629,6 +671,8 @@ fn main() {
     println!("{:?}", c.borrow()); // [1]
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s04_bind_before_match`
 
 > With a real `Mutex` the `match` version is worse than a panic: the second `lock()` on the same thread does not return. Treat "a method call on a guard in a `match` or `while let` scrutinee" as a code smell and bind first.
 
@@ -655,6 +699,8 @@ fn main() {
 **B.** Panics with "RefCell already mutably borrowed" on the first iteration
 
 Right. A `while let` scrutinee's temporaries live through the loop body, like a `match`. The 2024 change was specific to `if let` (and its `else`). Both editions panic here. Fix: `loop { let next = c.borrow_mut().pop(); let Some(x) = next else { break }; ... }`.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s04_while_let_guard`
 
 </details>
 
@@ -684,6 +730,8 @@ fn main() {
 **B.** drop temp, drop local, 4
 
 Right. In 2024 the tail expression's temporaries are dropped before the block's locals. On 2021 the same program prints "drop local" first, then "drop temp". Both happen before `f` returns, so `4` is printed last.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s04_tail_drop_order`
 
 </details>
 
@@ -728,6 +776,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s05_defer_guard`
+
 ```text
 start
 finished
@@ -761,6 +811,8 @@ fn main() {
     println!("end");
 }
 ```
+
+▶ Compiles with a warning: [snippets/s05_defer_discarded_warns.rs](snippets/s05_defer_discarded_warns.rs). To see that the closure runs at once (it prints `a` before `end`): `cargo run -p patterns-04-raii --example s05_defer_discarded`
 
 ```text
 warning: unused `Defer` that must be used
@@ -846,7 +898,9 @@ fn main() {
 }
 ```
 
-```rust
+▶ Run: `cargo run -p patterns-04-raii --example s05_restore_indent`
+
+```text
 fn main() {
   if ok {
     go();
@@ -907,6 +961,8 @@ fn main() {
     println!("{log:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s05_transaction_guard`
 
 ```text
 Ok(())
@@ -970,6 +1026,8 @@ fn main() {
 
 Right. The first transaction ends at its block without a commit, so it truncates back to length 1. The second one commits. And it compiles: `tx.commit()` consumes `tx`, so its borrow of `log` ends before the `println!`.
 
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s05_tx_rollback_commit`
+
 </details>
 
 **Quiz:** Now the transaction owns its buffer and `commit` should hand it back. What does rustc say?
@@ -1008,6 +1066,8 @@ fn main() {
 **B.** error[E0509]: cannot move out of type `Tx`, which implements the `Drop` trait
 
 Right. Moving a field out of a `Drop` type would leave `drop` looking at a hole, so it is forbidden. Make the field `pending: Vec<String>` and use `std::mem::take(&mut self.pending)` in `commit(mut self)`, or make it an `Option` and `take()` it. `drop` then sees the empty value and does nothing harmful.
+
+▶ Must fail with E0509: [snippets/quiz_s05_destructure_drop_type.rs](snippets/quiz_s05_destructure_drop_type.rs)
 
 </details>
 
@@ -1053,6 +1113,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s06_panicking_in_drop`
+
 ```text
 t1: rollback (unwinding)
 caught: true
@@ -1079,6 +1141,8 @@ fn main() {
     panic!("first");
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s06_panic_in_drop_aborts`
 
 ```text
 thread 'main' (10297) panicked at src/main.rs:11:5:
@@ -1130,6 +1194,8 @@ fn panic_quietly() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s06_mutex_poisoning`
+
 ```text
 join is_err: true
 poisoned: true
@@ -1169,6 +1235,8 @@ fn main() {
 **B.** drop b, drop a, after: true, drop outer
 
 Right. Unwinding drops the closure's locals in the usual reverse order before `catch_unwind` returns `Err`. `_outer` lives in `main` and is dropped normally at the end.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s06_unwind_drop_order`
 
 </details>
 
@@ -1216,6 +1284,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s07_ways_to_leak`
+
 ```text
 cfg!
 counts 2 2
@@ -1239,6 +1309,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s07_drain_forget`
+
 The docs only promise that this is memory safe and that elements may be lost; the exact `[1]` is an implementation detail. Second, by replacing "guard joins on drop" with "a function that cannot return early". Scoped threads came back in Rust 1.63 as `std::thread::scope`: you get the scope inside a closure, and `scope` itself joins every spawned thread before it returns. There is no guard whose leak could matter; forgetting a `ScopedJoinHandle` is harmless.
 
 ```rust
@@ -1252,6 +1324,8 @@ fn main() {
     println!("{data:?}"); // [10, 20, 4, 5]
 }
 ```
+
+▶ Run: `cargo run -p patterns-04-raii --example s07_thread_scope`
 
 That is the general lesson for guard APIs: if correctness of *memory* depends on cleanup, use a closure-scoped API (`with_x(|x| ...)`), where your code runs the cleanup after the closure returns or unwinds. Use an RAII guard when a leak would only mean a resource is held too long, which is the case for locks, files and transactions.
 
@@ -1295,6 +1369,8 @@ fn main() {
 **B.** drop d, drop c, end
 
 Right. When the first block ends, `a` and `b` each drop to a strong count of 1, held by the other node, so neither is ever freed. `d` owns the only reference to `c`, so dropping `d` runs its `drop`, then its fields, which releases `c`.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s07_rc_cycle`
 
 </details>
 
@@ -1358,13 +1434,15 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-04-raii --example s08_bufwriter_drop_error`
+
 ```text
 buffered fine
 dropped silently
 flush error: disk full
 ```
 
-`File` is the same: it closes on drop and ignores errors from closing; the docs point you to `sync_all` if you need to handle them. Your own types should follow the pattern. Store the resource in an `Option`, let `finish(mut self) -> Result<T, E>` take it out and do the fallible work, and have `drop` do a quiet fallback only if the `Option` is still `Some`. Exercise 4 builds one.
+`File` is the same: it closes on drop and ignores errors from closing; the docs point you to `sync_all` if you need to handle them. Your own types should follow the pattern. Store the resource in an `Option`, let `finish(mut self) -> Result<T, E>` take it out and do the fallible work, and have `drop` do a quiet fallback only if the `Option` is still `Some`. Exercise 4 uses the same `Option` shape so that a lease can be both returned on drop and detached by a consuming method.
 
 ### Things rustc refuses
 
@@ -1380,6 +1458,8 @@ impl Drop for Handle {
 
 fn main() {}
 ```
+
+▶ Must fail with E0184: [snippets/s08_drop_not_copy.rs](snippets/s08_drop_not_copy.rs)
 
 ```text
 error[E0184]: the trait `Copy` cannot be implemented for this type; the type has a destructor
@@ -1408,6 +1488,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0040: [snippets/s08_explicit_drop_call.rs](snippets/s08_explicit_drop_call.rs)
+
 ```text
 error[E0040]: explicit use of destructor method
   --> src/main.rs:11:7
@@ -1418,7 +1500,7 @@ error[E0040]: explicit use of destructor method
 
 ### Adding Drop is a breaking change
 
-Implementing `Drop` on a public type that did not have it can break downstream code in three ways: it can no longer be `Copy` (E0184), callers can no longer destructure it by move (E0509, quiz 11), and the borrow checker becomes stricter about borrows the value holds. That last one is the drop check: if a type with a `Drop` impl holds a reference, rustc assumes `drop` might use it, so the referent must strictly outlive the value. Quiz 15 shows the effect.
+Implementing `Drop` on a public type that did not have it can break downstream code in three ways: it can no longer be `Copy` (E0184), callers can no longer destructure it by move (E0509, the last quiz of Section 5), and the borrow checker becomes stricter about borrows the value holds. That last one is the drop check: if a type with a `Drop` impl holds a reference, rustc assumes `drop` might use it, so the referent must strictly outlive the value. The quiz below shows the effect.
 
 **Quiz:** Does this compile?
 
@@ -1449,11 +1531,15 @@ fn main() {
 
 Right. `s` was declared after `h`, so it is dropped first, and then `h`'s destructor runs with a reference to freed data. rustc's note says exactly that: "borrow might be used here, when `h` is dropped and runs the `Drop` code for type `Hold`". Delete the `Drop` impl and the program compiles, because a plain reference holder does nothing at drop time.
 
+▶ Must fail with E0597: [snippets/quiz_s08_drop_check.rs](snippets/quiz_s08_drop_check.rs)
+
 </details>
 
 <a id="s9"></a>
 
 ## Exercises
+
+Work in [src/exercises.rs](src/exercises.rs): the types and signatures are given (the tests need them to compile), the bodies are `todo!()` and the `drop` bodies are empty. Check your work with `cargo test -p patterns-04-raii`. The reference solution is [src/solutions.rs](src/solutions.rs), tested with `cargo test -p patterns-04-raii --features solutions`.
 
 ### 1. An active-requests counter [Level 1]
 
@@ -1470,51 +1556,41 @@ Write `struct Active<'a>` holding a `&'a Cell<usize>`. `Active::enter(&cell)` in
 <summary>Show solution</summary>
 
 ```rust
-use std::cell::Cell;
+pub mod active {
+    use std::cell::Cell;
 
-struct Active<'a> {
-    count: &'a Cell<usize>,
-}
-
-impl<'a> Active<'a> {
-    fn enter(count: &'a Cell<usize>) -> Active<'a> {
-        count.set(count.get() + 1);
-        Active { count }
+    /// While an `Active` guard is alive, the counter it points to is one higher.
+    pub struct Active<'a> {
+        count: &'a Cell<usize>,
     }
-}
 
-impl Drop for Active<'_> {
-    fn drop(&mut self) {
-        self.count.set(self.count.get() - 1);
-    }
-}
-
-fn handle(count: &Cell<usize>, bail: bool) -> usize {
-    let _g = Active::enter(count);
-    if bail {
-        return count.get();
-    }
-    count.get() * 10
-}
-
-fn main() {
-    let count = Cell::new(0);
-    {
-        let _a = Active::enter(&count);
-        assert_eq!(count.get(), 1);
-        {
-            let _b = Active::enter(&count);
-            assert_eq!(count.get(), 2);
+    impl<'a> Active<'a> {
+        /// Increments the counter and returns the guard that will decrement it.
+        pub fn enter(count: &'a Cell<usize>) -> Active<'a> {
+            count.set(count.get() + 1);
+            Active { count }
         }
-        assert_eq!(count.get(), 1);
     }
-    assert_eq!(count.get(), 0);
-    assert_eq!(handle(&count, true), 1);
-    assert_eq!(handle(&count, false), 10);
-    assert_eq!(count.get(), 0);
-    println!("ok");
+
+    impl Drop for Active<'_> {
+        fn drop(&mut self) {
+            self.count.set(self.count.get() - 1);
+        }
+    }
+
+    /// Holds a guard for the whole call. With `bail` it returns early with the
+    /// count seen inside; otherwise it returns that count times 10.
+    pub fn handle(count: &Cell<usize>, bail: bool) -> usize {
+        let _g = Active::enter(count);
+        if bail {
+            return count.get();
+        }
+        count.get() * 10
+    }
 }
 ```
+
+▶ This is module `active` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-04-raii --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 The guard holds only a shared reference, so many can coexist. Every exit path of `handle` drops `_g`, so the count always returns to zero.
 
@@ -1522,7 +1598,7 @@ The guard holds only a shared reference, so many can coexist. Every exit path of
 
 ### 2. LIFO defer with a recorded log [Level 2]
 
-Write a `defer` function returning a guard that runs a closure on drop. Use it in `fn job(log: &RefCell<Vec<&'static str>>, fail_at: u32) -> Result<(), u32>` which registers three cleanups (after steps 1, 2, 3) and fails with `Err(step)` at step `fail_at`. Assert the exact cleanup order for a full run and for a failure at step 2. Also give the guard a `cancel(self)` that disarms it.
+Write a `defer` function returning a guard that runs a closure on drop. Use it in `fn job(log: &RefCell<Vec<&'static str>>, fail_at: u32) -> Result<(), u32>` which registers three cleanups (after steps 1, 2, 3) and fails with `Err(step)` at step `fail_at`. Also give the guard a `cancel(self)` that disarms it, and on success cancel the step 3 cleanup (it needs no undo once the job succeeded). Assert the exact log for a full run and for a failure at each step.
 
 <details>
 <summary>Hint</summary>
@@ -1535,60 +1611,63 @@ Store `Option<F>`. In `drop`, `take()` it and call it. `cancel(mut self)` just s
 <summary>Show solution</summary>
 
 ```rust
-use std::cell::RefCell;
+pub mod defer {
+    use std::cell::RefCell;
 
-struct Defer<F: FnOnce()> {
-    f: Option<F>,
-}
-
-impl<F: FnOnce()> Defer<F> {
-    fn cancel(mut self) {
-        self.f = None;
+    /// Runs its closure when dropped, unless cancelled.
+    #[must_use = "the closure runs when this guard is dropped; bind it with let _name = ..."]
+    pub struct Defer<F: FnOnce()> {
+        f: Option<F>,
     }
-}
 
-impl<F: FnOnce()> Drop for Defer<F> {
-    fn drop(&mut self) {
-        if let Some(f) = self.f.take() {
-            f();
+    impl<F: FnOnce()> Defer<F> {
+        /// Disarms the guard: the closure never runs.
+        pub fn cancel(mut self) {
+            self.f = None;
+        } // self dropped here, finds None
+    }
+
+    impl<F: FnOnce()> Drop for Defer<F> {
+        fn drop(&mut self) {
+            if let Some(f) = self.f.take() {
+                f();
+            }
         }
     }
-}
 
-fn defer<F: FnOnce()>(f: F) -> Defer<F> {
-    Defer { f: Some(f) }
-}
-
-type Log = RefCell<Vec<&'static str>>;
-
-fn job(log: &Log, fail_at: u32) -> Result<(), u32> {
-    log.borrow_mut().push("step 1");
-    let _c1 = defer(|| log.borrow_mut().push("undo 1"));
-    if fail_at == 1 {
-        return Err(1);
+    pub fn defer<F: FnOnce()>(f: F) -> Defer<F> {
+        Defer { f: Some(f) }
     }
-    log.borrow_mut().push("step 2");
-    let _c2 = defer(|| log.borrow_mut().push("undo 2"));
-    if fail_at == 2 {
-        return Err(2);
+
+    pub type Log = RefCell<Vec<&'static str>>;
+
+    /// Logs "step 1".."step 3", registering a cleanup ("undo N") after each
+    /// step, and fails with `Err(step)` right after step `fail_at`. On success
+    /// the step 3 cleanup is cancelled; the other cleanups always run, in
+    /// reverse order of registration.
+    pub fn job(log: &Log, fail_at: u32) -> Result<(), u32> {
+        log.borrow_mut().push("step 1");
+        let _c1 = defer(|| log.borrow_mut().push("undo 1"));
+        if fail_at == 1 {
+            return Err(1);
+        }
+        log.borrow_mut().push("step 2");
+        let _c2 = defer(|| log.borrow_mut().push("undo 2"));
+        if fail_at == 2 {
+            return Err(2);
+        }
+        log.borrow_mut().push("step 3");
+        let c3 = defer(|| log.borrow_mut().push("undo 3"));
+        if fail_at == 3 {
+            return Err(3);
+        }
+        c3.cancel(); // step 3 needs no undo once the job succeeded
+        Ok(())
     }
-    log.borrow_mut().push("step 3");
-    let c3 = defer(|| log.borrow_mut().push("undo 3"));
-    c3.cancel(); // step 3 needs no undo after all
-    Ok(())
-}
-
-fn main() {
-    let log = RefCell::new(Vec::new());
-    assert_eq!(job(&log, 99), Ok(()));
-    assert_eq!(*log.borrow(), ["step 1", "step 2", "step 3", "undo 2", "undo 1"]);
-
-    log.borrow_mut().clear();
-    assert_eq!(job(&log, 2), Err(2));
-    assert_eq!(*log.borrow(), ["step 1", "step 2", "undo 2", "undo 1"]);
-    println!("ok");
 }
 ```
+
+▶ This is module `defer` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-04-raii --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 Each closure borrows `log` only while it runs, so the `RefCell` is never borrowed twice. Cancelling consumes the guard, so a cancelled cleanup can never be re-armed by accident.
 
@@ -1609,79 +1688,56 @@ Keep an undo log `Vec<(String, Option<i32>)>`: on `set`, push the key with the o
 <summary>Show solution</summary>
 
 ```rust
-use std::collections::HashMap;
-use std::panic::{self, AssertUnwindSafe};
+pub mod map_tx {
+    use std::collections::HashMap;
 
-struct MapTx<'a> {
-    map: &'a mut HashMap<String, i32>,
-    undo: Vec<(String, Option<i32>)>,
-    committed: bool,
-}
+    pub struct MapTx<'a> {
+        map: &'a mut HashMap<String, i32>,
+        undo: Vec<(String, Option<i32>)>,
+        committed: bool,
+    }
 
-impl<'a> MapTx<'a> {
-    fn begin(map: &'a mut HashMap<String, i32>) -> MapTx<'a> {
-        MapTx { map, undo: Vec::new(), committed: false }
-    }
-    fn set(&mut self, k: &str, v: i32) {
-        let old = self.map.insert(k.to_string(), v);
-        self.undo.push((k.to_string(), old));
-    }
-    fn commit(mut self) {
-        self.committed = true;
-    }
-}
-
-impl Drop for MapTx<'_> {
-    fn drop(&mut self) {
-        if self.committed {
-            return;
+    impl<'a> MapTx<'a> {
+        pub fn begin(map: &'a mut HashMap<String, i32>) -> MapTx<'a> {
+            MapTx {
+                map,
+                undo: Vec::new(),
+                committed: false,
+            }
         }
-        while let Some((k, old)) = self.undo.pop() {
-            match old {
-                Some(v) => {
-                    self.map.insert(k, v);
-                }
-                None => {
-                    self.map.remove(&k);
+        pub fn set(&mut self, k: &str, v: i32) {
+            let old = self.map.insert(k.to_string(), v);
+            self.undo.push((k.to_string(), old));
+        }
+        pub fn commit(mut self) {
+            self.committed = true;
+        }
+    }
+
+    impl Drop for MapTx<'_> {
+        fn drop(&mut self) {
+            if self.committed {
+                return;
+            }
+            // Replay in reverse, so a key set twice ends at its first old value.
+            while let Some((k, old)) = self.undo.pop() {
+                match old {
+                    Some(v) => {
+                        self.map.insert(k, v);
+                    }
+                    None => {
+                        self.map.remove(&k);
+                    }
                 }
             }
         }
     }
 }
-
-fn main() {
-    panic::set_hook(Box::new(|_| {}));
-    let mut map = HashMap::from([("a".to_string(), 1)]);
-
-    let mut tx = MapTx::begin(&mut map);
-    tx.set("a", 2);
-    tx.set("b", 3);
-    tx.commit();
-    assert_eq!(map["a"], 2);
-    assert_eq!(map["b"], 3);
-
-    {
-        let mut tx = MapTx::begin(&mut map);
-        tx.set("a", 100);
-        tx.set("a", 200);
-        tx.set("c", 5);
-    }
-    assert_eq!(map.len(), 2);
-    assert_eq!(map["a"], 2);
-    assert!(!map.contains_key("c"));
-
-    let r = panic::catch_unwind(AssertUnwindSafe(|| {
-        let mut tx = MapTx::begin(&mut map);
-        tx.set("b", -1);
-        panic!("validation bug");
-    }));
-    assert!(r.is_err());
-    assert_eq!(map["b"], 3);
-    println!("ok");
-}
 ```
 
-Replaying the undo log in reverse matters when a key is set twice: the second entry remembers 100, the first remembers 2, and undoing in reverse ends at 2. The panic case needs no extra code: unwinding drops `tx` just like a normal scope exit.
+▶ This is module `map_tx` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-04-raii --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
+
+Replaying the undo log in reverse matters when a key is set twice: setting `a` to 100 and then 200 logs the original value first and 100 second, and undoing in reverse ends at the original value. The panic case needs no extra code: unwinding drops `tx` just like a normal scope exit.
 
 </details>
 
@@ -1700,78 +1756,74 @@ Store `item: Option<T>` in the lease so both `drop` and `detach(mut self)` can `
 <summary>Show solution</summary>
 
 ```rust
-use std::cell::RefCell;
-use std::ops::{Deref, DerefMut};
+pub mod pool {
+    use std::cell::RefCell;
+    use std::ops::{Deref, DerefMut};
 
-struct Pool<T> {
-    free: RefCell<Vec<T>>,
-}
-
-struct Lease<'a, T> {
-    pool: &'a Pool<T>,
-    item: Option<T>,
-}
-
-impl<T> Pool<T> {
-    fn new(items: Vec<T>) -> Pool<T> {
-        Pool { free: RefCell::new(items) }
+    pub struct Pool<T> {
+        free: RefCell<Vec<T>>,
     }
-    fn lease(&self) -> Option<Lease<'_, T>> {
-        let item = self.free.borrow_mut().pop()?; // borrow ends at ';'
-        Some(Lease { pool: self, item: Some(item) })
-    }
-    fn available(&self) -> usize {
-        self.free.borrow().len()
-    }
-}
 
-impl<T> Lease<'_, T> {
-    fn detach(mut self) -> T {
-        self.item.take().expect("lease always holds an item until dropped")
+    pub struct Lease<'a, T> {
+        pool: &'a Pool<T>,
+        // Option, so that both `drop` and `detach(mut self)` can take the item
+        // out: destructuring a Drop type is E0509.
+        item: Option<T>,
     }
-}
 
-impl<T> Deref for Lease<'_, T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        self.item.as_ref().unwrap()
+    impl<T> Pool<T> {
+        pub fn new(items: Vec<T>) -> Pool<T> {
+            Pool {
+                free: RefCell::new(items),
+            }
+        }
+        /// Takes an object out of the pool, or `None` if all are leased.
+        pub fn lease(&self) -> Option<Lease<'_, T>> {
+            let item = self.free.borrow_mut().pop()?; // borrow ends at ';'
+            Some(Lease {
+                pool: self,
+                item: Some(item),
+            })
+        }
+        /// How many objects are in the pool right now.
+        pub fn available(&self) -> usize {
+            self.free.borrow().len()
+        }
     }
-}
 
-impl<T> DerefMut for Lease<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        self.item.as_mut().unwrap()
+    impl<T> Lease<'_, T> {
+        /// Takes the object out of the pool for good.
+        pub fn detach(mut self) -> T {
+            self.item
+                .take()
+                .expect("lease always holds an item until dropped")
+        }
     }
-}
 
-impl<T> Drop for Lease<'_, T> {
-    fn drop(&mut self) {
-        if let Some(item) = self.item.take() {
-            self.pool.free.borrow_mut().push(item);
+    impl<T> Deref for Lease<'_, T> {
+        type Target = T;
+        fn deref(&self) -> &T {
+            self.item.as_ref().unwrap()
+        }
+    }
+
+    impl<T> DerefMut for Lease<'_, T> {
+        fn deref_mut(&mut self) -> &mut T {
+            self.item.as_mut().unwrap()
+        }
+    }
+
+    impl<T> Drop for Lease<'_, T> {
+        fn drop(&mut self) {
+            if let Some(item) = self.item.take() {
+                self.pool.free.borrow_mut().push(item);
+            }
         }
     }
 }
-
-fn main() {
-    let pool = Pool::new(vec![String::from("conn-1"), String::from("conn-2")]);
-    {
-        let mut a = pool.lease().unwrap();
-        let b = pool.lease().unwrap();
-        assert!(pool.lease().is_none());
-        assert_eq!(pool.available(), 0);
-        a.push_str("+used");
-        assert_eq!(&*b, "conn-1");
-    }
-    assert_eq!(pool.available(), 2);
-
-    let first = pool.lease().unwrap();
-    assert_eq!(&*first, "conn-2+used"); // returned objects keep their state
-    let owned: String = first.detach();
-    assert_eq!(owned, "conn-2+used");
-    assert_eq!(pool.available(), 1); // detached item never comes back
-    println!("ok");
-}
 ```
+
+▶ This is module `pool` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-04-raii --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 `Option` is what makes `detach` possible: `drop` still runs on the consumed lease, finds `None` and does nothing. The `RefCell` is borrowed only inside `lease`, `drop` and `available`, never for the lifetime of a lease, so two leases can coexist and checking availability while they live does not panic. A real connection pool adds a health check in `drop` and a `Mutex` instead of a `RefCell`, but the guard shape is the same.
 
@@ -1828,6 +1880,8 @@ fn main() {
 **B.** 1 locked=true, then 1 locked=false
 
 Right. The guard in the `match` scrutinee lives through the arms (unchanged in 2024), so `try_lock` sees the lock held. It does not deadlock because `try_lock` never blocks; a plain `lock()` in that arm would not return. Binding `len` first releases the guard at the semicolon.
+
+▶ Run: `cargo run -p patterns-04-raii --example quiz_s10_match_holds_mutex`
 
 </details>
 

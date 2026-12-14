@@ -1,8 +1,18 @@
-*Interactive tutorial · 8 lessons*
+*Tutorial · 8 lessons*
 
 # Rust Basics
 
-Each lesson is a short idea, a code sample, a "predict what happens" quiz you can click, and an exercise with a hidden solution. Paste any snippet into the [Rust Playground](https://play.rust-lang.org/) to run it.
+Each lesson is a short idea, a code sample, a "predict what happens" quiz with the answer folded away, and an exercise with a hidden solution. Each one links to a deep dive with more detail, runnable examples and tested exercises.
+
+## How to use this part
+
+Everything here is checked against rustc 1.97 and the 2024 edition. The code on this page lives in the `basics-00-overview` package ([00-overview/](00-overview/)):
+
+- every code block that compiles, exercise solutions included, is an example: `cargo run -p basics-00-overview --example <name>` (the ▶ line under each block gives the name);
+- every block that must fail is in [00-overview/snippets/](00-overview/snippets/), with the error code rustc must report in its header;
+- `cargo xtask check course/01-basics/00-overview` checks them all.
+
+Each deep dive (`01-variables/` to `08-errors/`) is its own package with examples, compile-fail snippets and graded exercises in `src/exercises.rs` that you check with `cargo test -p <package>`; its README starts with a "How to use this lesson" section. Work through them in order: later lessons assume the earlier ones. You can also paste any snippet into the [Rust Playground](https://play.rust-lang.org/).
 
 **Sections:** [1 · Variables](#l1) · [2 · Types](#l2) · [3 · Functions](#l3) · [4 · Control flow](#l4) · [5 · Ownership](#l5) · [6 · Borrowing](#l6) · [7 · Structs & enums](#l7) · [8 · Errors](#l8)
 
@@ -23,7 +33,10 @@ y = 6;            // fine
 
 let spaces = "   ";
 let spaces = spaces.len(); // shadowing: &str becomes usize
+println!("{x} {y} {spaces}"); // 5 6 3
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s01_variables`
 
 **Quiz:** Predict the output:
 
@@ -48,6 +61,8 @@ println!("{x}");
 
 Right. The inner `let x` only lives inside the block. When the block ends, the outer `x` (which is 6) is visible again.
 
+▶ Run: `cargo run -p basics-00-overview --example s01_quiz_shadowing`
+
 </details>
 
 ### Exercise
@@ -69,6 +84,8 @@ let c = c + 1;
 println!("{c}");
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s01_exercise_counter`
+
 </details>
 
 <a id="l2"></a>
@@ -81,7 +98,7 @@ Rust is statically typed, but it infers most types. The common scalar types are 
 
 ```rust
 let n = 42;              // i32 (the default integer)
-let pi = 3.14;           // f64 (the default float)
+let x = 2.5;             // f64 (the default float)
 let big: u64 = 1_000_000;
 let crab = '🦀';          // char
 
@@ -91,7 +108,10 @@ let first = pair.0;
 
 let arr = [1, 2, 3];       // [i32; 3], fixed length
 let zeros = [0; 5];       // [0, 0, 0, 0, 0]
+println!("{a} {b} {first} {arr:?} {zeros:?}"); // 1 true 1 [1, 2, 3] [0, 0, 0, 0, 0]
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s02_types`
 
 > Integer overflow panics in debug builds and wraps in release builds. When you want a specific behaviour, say so: `checked_add`, `wrapping_add` or `saturating_add`.
 
@@ -114,6 +134,8 @@ println!("{}", arr[i]);
 
 Right. The index is only known at run time, so the compiler can't reject it, but Rust checks every array access and panics instead of reading past the end.
 
+▶ Run: `cargo run -p basics-00-overview --example s02_quiz_index_out_of_bounds` (panics: `index out of bounds: the len is 3 but the index is 3`)
+
 </details>
 
 ### Exercise
@@ -128,6 +150,8 @@ let me: (&str, u8, bool) = ("Ferris", 8, true);
 let (name, age, likes) = me;
 println!("{name} is {age}, likes Rust: {likes}");
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s02_exercise_tuple`
 
 </details>
 
@@ -154,6 +178,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s03_functions`
+
 **Quiz:** What happens?
 
 ```rust
@@ -173,6 +199,8 @@ fn five() -> i32 {
 
 Right. `5;` is a statement, so the body evaluates to `()`, not `i32`. The compiler even suggests removing the semicolon.
 
+▶ Must fail with E0308: [00-overview/snippets/s03_quiz_trailing_semicolon.rs](00-overview/snippets/s03_quiz_trailing_semicolon.rs)
+
 </details>
 
 ### Exercise
@@ -187,6 +215,8 @@ fn is_even(n: u32) -> bool {
     n % 2 == 0
 }
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s03_exercise_is_even` (with a `main` that calls it)
 
 </details>
 
@@ -211,7 +241,10 @@ let result = loop {
 for i in 1..4 { print!("{i} "); }   // 1 2 3   (end excluded)
 for i in 1..=4 { print!("{i} "); }  // 1 2 3 4 (end included)
 for x in [10, 20] { print!("{x} "); }
+println!("| {kind} {result}");      // ends the line above: 1 2 3 1 2 3 4 10 20 | odd 20
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s04_control_flow`
 
 **Quiz:** Predict the output:
 
@@ -229,6 +262,8 @@ for i in (1..4).rev() { print!("{i}"); }
 **B.** 321
 
 Right. `1..4` is 1, 2, 3 (the end is excluded), and `.rev()` walks it backwards.
+
+▶ Run: `cargo run -p basics-00-overview --example s04_quiz_rev_range`
 
 </details>
 
@@ -248,6 +283,8 @@ for i in 1..=15 {
     println!("{out}");
 }
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s04_exercise_fizzbuzz`
 
 </details>
 
@@ -272,6 +309,8 @@ take(s3);
 // println!("{s3}");  // error[E0382]: borrow of moved value
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s05_ownership`
+
 **Quiz:** Does this compile?
 
 ```rust
@@ -289,6 +328,8 @@ println!("{s1}, {s2}");
 **B.** No: s1 was moved into s2
 
 Right. `String` isn't `Copy`, so `let s2 = s1` moves ownership, and using `s1` afterwards is error E0382. Fix it with `s1.clone()` or by borrowing.
+
+▶ Must fail with E0382: [00-overview/snippets/s05_quiz_use_after_move.rs](00-overview/snippets/s05_quiz_use_after_move.rs)
 
 </details>
 
@@ -308,6 +349,8 @@ let msg = String::from("hi");
 let loud = shout(msg);   // ownership goes in, a new String comes out
 println!("{loud}");
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s05_exercise_shout`
 
 </details>
 
@@ -329,6 +372,8 @@ exclaim(&mut s);         // mutable borrow
 println!("{s} {n}");     // hi! 2
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s06_borrowing`
+
 **Quiz:** Does this compile?
 
 ```rust
@@ -348,6 +393,8 @@ println!("{r1} {r2}");
 
 Right. Both `r1` and `r2` are used in the `println!`, so they overlap, which is error E0499. If you stopped using `r1` before creating `r2`, it would compile, because a borrow ends at its last use.
 
+▶ Must fail with E0499: [00-overview/snippets/s06_quiz_two_mut_borrows.rs](00-overview/snippets/s06_quiz_two_mut_borrows.rs)
+
 </details>
 
 ### Exercise
@@ -363,6 +410,8 @@ fn first_word(s: &str) -> &str {
 }
 // The returned &str borrows from s, so it can't outlive it.
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s06_exercise_first_word` (with a `main` that calls it)
 
 </details>
 
@@ -397,6 +446,8 @@ fn area(s: &Shape) -> f64 {
 }
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s07_structs_enums` (the example adds a `main` that uses these items)
+
 **Quiz:** What happens if you delete the `Shape::Dot => 0.0,` arm?
 
 - **A.** It compiles, and Dot returns 0.0 by default
@@ -408,7 +459,9 @@ fn area(s: &Shape) -> f64 {
 
 **C.** Compile error: non-exhaustive patterns
 
-Right. `match` must cover every variant, so the compiler reports error E0004 and names the missing `Shape::Dot`. Use `_ =>` when you really want a catch-all.
+Right. `match` must cover every variant, so the compiler reports ``error[E0004]: non-exhaustive patterns: `&Shape::Dot` not covered``. Use `_ =>` when you really want a catch-all.
+
+▶ Must fail with E0004: [00-overview/snippets/s07_quiz_missing_arm.rs](00-overview/snippets/s07_quiz_missing_arm.rs)
 
 </details>
 
@@ -426,6 +479,8 @@ impl Rect {
     }
 }
 ```
+
+▶ Run: `cargo run -p basics-00-overview --example s07_exercise_can_hold` (with the `Rect` struct and a `main`)
 
 </details>
 
@@ -458,6 +513,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s08_option_result`
+
 **Quiz:** What does `double("abc")` return?
 
 - **A.** It panics
@@ -470,6 +527,8 @@ fn main() {
 **B.** `Err(ParseIntError { kind: InvalidDigit })`
 
 Right. `parse` fails, and `?` hands that `Err` straight back to the caller. Nothing panics unless you call `.unwrap()` on it.
+
+▶ Run: `cargo run -p basics-00-overview --example s08_quiz_double_abc`
 
 </details>
 
@@ -486,6 +545,8 @@ fn sum_two(a: &str, b: &str) -> Result<i32, ParseIntError> {
 }
 ```
 
+▶ Run: `cargo run -p basics-00-overview --example s08_exercise_sum_two` (with a `main` that calls it)
+
 </details>
 
 ---
@@ -499,4 +560,4 @@ The [Advanced Rust tutorial](../02-advanced/README.md) picks up from here: lifet
 - Lifetimes: naming how long references live.
 - Modules, crates and Cargo workspaces.
 
-Run every example in the [Rust Playground](https://play.rust-lang.org/) or locally with `cargo new hello && cargo run`.
+Run every example in this repo with `cargo run -p <package> --example <name>`, in the [Rust Playground](https://play.rust-lang.org/), or in a fresh project of your own with `cargo new hello && cd hello && cargo run`.

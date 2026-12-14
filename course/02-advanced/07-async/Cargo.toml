@@ -1,0 +1,13 @@
+[package]
+name = "advanced-07-async"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Async Rust, from poll to production"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-07-async --features solutions
+solutions = []
+
+[dependencies]
+tokio = { workspace = true }

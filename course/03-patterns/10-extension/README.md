@@ -4,6 +4,15 @@
 
 Two small trait tricks carry a surprising share of the Rust ecosystem's API design. Extension traits let you add methods to types you don't own (`str`, `Option`, every `Iterator`), which is how itertools, futures' `StreamExt`, tokio's `AsyncReadExt` and anyhow's `Context` work. Sealed traits do the opposite: they let downstream code use a public trait while forbidding it to implement the trait, so you can keep evolving it. This page covers both, plus the method resolution rules that decide which method a call actually hits, the future-compatibility hazards, and preludes. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is a Cargo package, `patterns-10-extension`, in this directory.
+
+- Every runnable code block is a program in [`examples/`](examples/). Each block is followed by a line like `▶ Run: cargo run -p patterns-10-extension --example s02_blanket_iter_ext`.
+- Every block that is meant to fail to compile (or to compile with a warning) is in [`snippets/`](snippets/), with the error or warning it must produce in its header. Each such block is followed by a `▶ Must fail with ...` or `▶ Compiles with a warning` link.
+- The exercises of section 9 are real code: write your answers in [`src/exercises.rs`](src/exercises.rs) and run `cargo test -p patterns-10-extension`. Reference solutions are in [`src/solutions.rs`](src/solutions.rs) (`cargo test -p patterns-10-extension --features solutions`).
+- `cargo xtask check course/03-patterns/10-extension` builds everything, runs every example and checks its output, checks that every snippet fails (or warns) as expected, and runs the tests against the solutions.
+
 **Sections:** [1 · Extension traits](#s1) · [2 · Blanket over Iterator](#s2) · [3 · Method resolution](#s3) · [4 · Context on Result](#s4) · [5 · Sealed traits](#s5) · [6 · Sealed methods](#s6) · [7 · Preludes](#s7) · [8 · Design guidelines](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -31,6 +40,8 @@ error[E0390]: cannot define inherent `impl` for primitive types
   |
   = help: consider using an extension trait instead
 ```
+
+▶ Must fail with E0390: [snippets/s01_inherent_impl_on_str.rs](snippets/s01_inherent_impl_on_str.rs)
 
 For a non-primitive foreign type such as `Vec<u8>` the code is E0116 ("cannot define inherent `impl` for a type outside of the crate where the type is defined") and the help suggests "defining a trait and implementing it for the type or using a newtype wrapper". The newtype deep dive covered the second option. The first is the extension trait: declare a trait in your crate, implement it for the foreign type, and callers get method syntax as if the type had grown new methods. The orphan rule allows this because the trait is local.
 
@@ -105,6 +116,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s01_ext_traits_on_std_types`
+
 Notice the targets. `impl StrExt for str` (the unsized type, not `&str`) means `"hello".shout()` works through auto-ref and `String` works through auto-deref, exactly like the inherent `str` methods. Generic targets like `Option<T>` and `Result<T, E>` put the type parameters on the trait (`OptionExt<T>`) so method signatures can mention them. Bounds that only some methods need can go on the `impl` (as with `T: PartialEq` above) or on individual methods.
 
 ### The naming convention
@@ -147,6 +160,8 @@ help: trait `StrExt` which provides `shout` is implemented but not in scope; per
    |
 ```
 
+▶ Must fail with E0599: [snippets/s01_trait_not_in_scope.rs](snippets/s01_trait_not_in_scope.rs)
+
 The fix is `use crate::text::StrExt;`, or `use crate::text::StrExt as _;` if you only want the methods and not the name (more on that in the preludes section). Fully qualified calls such as `text::StrExt::shout("hi")` work without any import, because the path names the trait directly.
 
 **Quiz:** This trait is implemented for `&str` instead of `str`. What happens?
@@ -168,6 +183,8 @@ fn main() {
     println!("{}", owned.shout());
 }
 ```
+
+▶ Must fail with E0599: [snippets/quiz_s01_impl_for_ref_str.rs](snippets/quiz_s01_impl_for_ref_str.rs)
 
 - **A.** It prints `HI` then `YO`
 - **B.** E0599 on `owned.shout()`: no method named `shout` found for struct `String`
@@ -203,6 +220,8 @@ fn main() {
     println!("{}", "quiet".shout());
 }
 ```
+
+▶ Run: `cargo run -p patterns-10-extension --example quiz_s01_underscore_import`
 
 - **A.** Yes, it prints `QUIET!`
 - **B.** No, E0599: `as _` imports nothing usable
@@ -290,6 +309,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s02_blanket_iter_ext`
+
 Three details make this work well:
 
 - **Adapter structs.** Lazy combinators return a named struct that implements `Iterator` itself, just as std's `map` returns `Map<Self, F>`. Returning `impl Iterator` from a trait method also works on current Rust, but a named type can be stored in fields, gets its own `Clone`/`Debug`/`DoubleEndedIterator` impls, and shows up in docs.
@@ -314,6 +335,8 @@ impl<I: Iterator + ?Sized> IterExt for I {}
 
 fn main() {}
 ```
+
+▶ Must fail with E0277: [snippets/quiz_s02_missing_self_sized.rs](snippets/quiz_s02_missing_self_sized.rs)
 
 - **A.** It compiles; `Sized` is implied for `Self` in traits
 - **B.** E0277: the size for values of type `Self` cannot be known at compilation time
@@ -378,6 +401,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s02_handler_ext_split`
+
 The split buys three things. The base trait stays trivially implementable and dyn-compatible no matter how many generic combinators you add. Implementors cannot override the combinators, so every `Handler` behaves the same under `prefixed`. And adding a combinator to the `Ext` trait is a non-event for implementors, because nobody else implements it.
 
 **Quiz:** An implementor tries to provide its own, faster `tally`. What happens?
@@ -412,6 +437,8 @@ impl IterExt for Countdown {
 
 fn main() {}
 ```
+
+▶ Must fail with E0119: [snippets/quiz_s02_override_blanket_method.rs](snippets/quiz_s02_override_blanket_method.rs)
 
 - **A.** It compiles; the specific impl overrides the blanket one
 - **B.** E0119: conflicting implementations of trait `IterExt` for type `Countdown`
@@ -461,6 +488,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s03_inherent_beats_trait`
+
 `Trait::method(&x)` names the trait and lets inference pick the impl; `<Type as Trait>::method(&x)` names both and is the fully qualified form you need when the type can't be inferred (associated functions without `self`, for example).
 
 **Quiz:** Same name, but the trait method takes `self` by value while the inherent one takes `&self`. What does this print?
@@ -491,6 +520,8 @@ fn main() {
     println!("{}", (&m).label());
 }
 ```
+
+▶ Run: `cargo run -p patterns-10-extension --example quiz_s03_by_value_trait_method_first`
 
 - **A.** `inherent 2.5` twice: inherent methods always win
 - **B.** `trait 2.5` then `inherent 2.5`
@@ -554,6 +585,8 @@ help: disambiguate the method for candidate #1
    |
 ```
 
+▶ Must fail with E0034: [snippets/s03_two_traits_one_name.rs](snippets/s03_two_traits_one_name.rs)
+
 The fix at the call site is a path call (`Json::render(&p)`), or narrowing imports so only one of the traits is in scope in that module. Note what this means for library authors: *you* did nothing wrong by naming a method `render`, but a user who imports your extension trait next to someone else's gets an error that neither crate can fix.
 
 ### The future-std hazard
@@ -599,6 +632,10 @@ warning: a method with this name may be added to the standard library in the fut
    = note: `#[warn(unstable_name_collisions)]` (part of `#[warn(future_incompatible)]`) on by default
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s03_unstable_name_collision`
+
+▶ Compiles with a warning: [snippets/s03_unstable_name_collision_warning.rs](snippets/s03_unstable_name_collision_warning.rs)
+
 Once such a method becomes stable, both `Iterator` (always in scope through the prelude) and your trait offer it at the same step, and every by-method call in downstream code becomes E0034. Work on "supertrait item shadowing" aims to make the subtrait's method win in exactly this `IterExt: Iterator` situation, but on stable rustc 1.97 the ambiguity is still an error, as the next quiz shows. If std adds an *inherent* method instead, there is no error at all: the inherent method silently wins.
 
 **Quiz:** Std later gained an inherent `str::trim_ascii`. An older extension trait provides a method with the same name. What does this print?
@@ -618,6 +655,10 @@ fn main() {
     println!("{:?}", "  hi  ".trim_ascii());
 }
 ```
+
+▶ Run: `cargo run -p patterns-10-extension --example quiz_s03_new_inherent_std_method`
+
+▶ Compiles with a warning: [snippets/quiz_s03_new_inherent_std_method_warning.rs](snippets/quiz_s03_new_inherent_std_method_warning.rs)
 
 - **A.** `"[hi]"`
 - **B.** `"hi"`, with a warning that trait `StrExt` is never used
@@ -650,6 +691,8 @@ fn main() {
     println!("{}", [1, 2].iter().count());
 }
 ```
+
+▶ Must fail with E0034: [snippets/quiz_s03_shadow_iterator_count.rs](snippets/quiz_s03_shadow_iterator_count.rs)
 
 - **A.** Prints `42`: the subtrait's method shadows the supertrait's
 - **B.** Prints `2`: std's method always wins
@@ -778,6 +821,8 @@ DEBUG_PORT is not set
 reading ZERO: port 0 is reserved
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s04_context_extension`
+
 Points worth noticing:
 
 - **One trait, two impls, no overlap.** `Result<T, E>` and `Option<T>` are different type constructors, so coherence is happy. Because `AppError` itself implements `Error + Send + Sync`, the `Result` impl also covers `Result<T, AppError>`, which is why `parse_port(raw).with_context(...)` nests contexts for free.
@@ -808,6 +853,8 @@ fn main() {
     let _ = load("port.txt");
 }
 ```
+
+▶ Must fail with E0277: [snippets/quiz_s04_question_mark_no_from.rs](snippets/quiz_s04_question_mark_no_from.rs)
 
 - **A.** It compiles; `?` boxes unknown errors automatically
 - **B.** E0277: `?` couldn't convert the error to `AppError`
@@ -846,6 +893,8 @@ impl<E: std::error::Error> From<E> for Error {
 
 fn main() {}
 ```
+
+▶ Must fail with E0119: [snippets/quiz_s04_blanket_from_conflict.rs](snippets/quiz_s04_blanket_from_conflict.rs)
 
 - **A.** E0119: conflicting implementations of trait `From<Error>` for type `Error`
 - **B.** E0210: type parameter `E` must be used as the type parameter for some local type
@@ -927,6 +976,8 @@ out.json <- {"a":1,"b":2}
 out.csv <- a,1;b,2
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s05_sealed_format`
+
 The trick has three parts. `Sealed` is declared `pub`, so it is allowed to appear as a supertrait of the public `Format` without a private-bounds warning. It lives in a private module, so no path from outside can name it. And `Format: private::Sealed` makes implementing `Sealed` a precondition of implementing `Format`. Downstream code can call methods, write `F: Format` bounds, use `dyn Format`, and even write blanket impls over `T: Format`. It just can't add a new format:
 
 ```rust
@@ -970,6 +1021,8 @@ error[E0277]: the trait bound `Yaml: Sealed` is not satisfied
              formats::Json
 ```
 
+▶ Must fail with E0277: [snippets/s05_outside_impl_rejected.rs](snippets/s05_outside_impl_rejected.rs)
+
 rustc recognizes the pattern and says so in the note. Across a real crate boundary the error is the same: the downstream crate cannot name `yourcrate::private::Sealed`, so it cannot satisfy the supertrait. Here a module boundary plays the role of the crate boundary, which is enough to show the mechanics; inside the defining crate, anything that can see `private` can still implement it.
 
 ### Why seal
@@ -997,6 +1050,8 @@ impl formats::Format for Yaml {}
 
 fn main() {}
 ```
+
+▶ Must fail with E0603: [snippets/quiz_s05_implement_sealed_directly.rs](snippets/quiz_s05_implement_sealed_directly.rs)
 
 - **A.** It compiles, because `Sealed` is declared `pub`
 - **B.** E0603: module `private` is private
@@ -1045,6 +1100,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example quiz_s05_blanket_impl_over_sealed`
+
 - **A.** Prints `format .csv`
 - **B.** E0277: sealed traits cannot be used as bounds outside their crate
 - **C.** E0603: `Sealed` is private, so `Format` cannot be named
@@ -1060,7 +1117,7 @@ Right. Sealing only blocks *implementing* `Format`. Naming it, using it as a bou
 
 ### Pitfall: a crate-private supertrait
 
-The obvious-looking alternative, a `pub(crate)` supertrait, triggers the `private_bounds` lint (in older editions it was the hard error E0445). Use a `pub` trait in a private module instead.
+The obvious-looking alternative, a `pub(crate)` supertrait, triggers the `private_bounds` lint (before Rust 1.74 it was the hard error E0445, in every edition). Use a `pub` trait in a private module instead.
 
 ```rust
 pub(crate) trait Sealed {}
@@ -1082,6 +1139,8 @@ note: but trait `Sealed` is only usable at visibility `pub(crate)`
   | ^^^^^^^^^^^^^^^^^^^^^^^
   = note: `#[warn(private_bounds)]` on by default
 ```
+
+▶ Compiles with a warning: [snippets/s05_crate_private_supertrait.rs](snippets/s05_crate_private_supertrait.rs)
 
 <a id="s6"></a>
 
@@ -1135,6 +1194,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s06_sealed_method_token`
+
 Downstream implemented `Backend` without mentioning `audit_line` at all. A call such as `db.audit_line("k", storage::private::Token)` from outside fails with E0603 (module `private` is private, with the note that the unit struct `Token` "is not publicly re-exported"), and so does an attempt to override the method, as the quiz below shows.
 
 Keep the token unconstructible from outside: no `Default`, no public constructor, no public function that returns one. It is a zero-sized type, so passing it costs nothing at runtime.
@@ -1177,6 +1238,8 @@ impl storage::Backend for Quiet {
 
 fn main() {}
 ```
+
+▶ Must fail with E0603: [snippets/quiz_s06_override_sealed_method.rs](snippets/quiz_s06_override_sealed_method.rs)
 
 - **A.** It compiles; overriding a default method is always allowed
 - **B.** E0603: module `private` is private
@@ -1234,6 +1297,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s07_prelude_as_underscore`
+
 Re-exporting with `as _` is a deliberate choice: the glob brings the traits' methods into scope but no names, so it cannot clash with the user's own items. Users who need the trait name (to write a bound, or to call `StrExt::shout`) import it from `mylib::ext`. The next quiz shows what goes wrong with named re-exports.
 
 **Quiz:** Two crates both ship a prelude exporting a trait named `Ext`. What happens?
@@ -1271,6 +1336,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0599: [snippets/quiz_s07_two_preludes_same_name.rs](snippets/quiz_s07_two_preludes_same_name.rs) (it also emits the `ambiguous_glob_imported_traits` warning described in the answer)
+
 - **A.** Prints `alpha beta`: both traits are in scope
 - **B.** E0599 on `beta`, plus a future-incompatibility warning about the ambiguously glob-imported trait `Ext`
 - **C.** E0659: `Ext` is ambiguous
@@ -1302,6 +1369,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-10-extension --example s07_edition_2024_prelude`
+
 Why only at edition boundaries? Because adding a trait to the prelude is exactly the hazard from section 3, applied to every crate at once. Any crate whose own extension trait has a method called `try_into` or `poll` could suddenly get ambiguous calls. The `rust_2021_prelude_collisions` and `rust_2024_prelude_collisions` lints (part of the edition compatibility groups that `cargo fix --edition` uses) detect those calls and rewrite them to path syntax before the migration. Some traits stay out of the prelude for related reasons: `std::io::Write` and `std::fmt::Write` share both a name and the `write_fmt` method, so you import whichever one you mean.
 
 **Quiz:** What happens when you `write!` into a `String` with no imports?
@@ -1313,6 +1382,8 @@ fn main() {
     println!("{s}");
 }
 ```
+
+▶ Must fail with E0599: [snippets/quiz_s07_write_into_string.rs](snippets/quiz_s07_write_into_string.rs)
 
 - **A.** Prints `1-2`
 - **B.** E0599: cannot write into `String`, with a suggestion to import `std::fmt::Write`
@@ -1371,6 +1442,8 @@ error[E0117]: only traits defined in the current crate can be implemented for ty
   = note: define and implement a trait or new type instead
 ```
 
+▶ Must fail with E0117: [snippets/s08_orphan_rule_foreign_trait.rs](snippets/s08_orphan_rule_foreign_trait.rs)
+
 A blanket impl of a foreign trait (`impl<T: Shape> Display for T`) is E0210 for the same reason. The fix is either a newtype (`struct Points(Vec<Point>)`) or, if you only need the behaviour and not the trait, an extension trait with its own method (`trait PointsExt { fn summary(&self) -> String; }`).
 
 **Quiz:** You want `Vec<Point>` to print nicely, and you own `Point`. Which design compiles and fits?
@@ -1413,6 +1486,8 @@ The ten patterns in this tutorial share one idea: encode as much of the design a
 
 ## Exercises
 
+Each exercise is a module (`ex1` to `ex4`) in [`src/exercises.rs`](src/exercises.rs), with the types and signatures already written and `todo!()` where your code goes. Check your work with `cargo test -p patterns-10-extension` (the tests are in [`tests/exercises.rs`](tests/exercises.rs)). The reference solutions are the same modules in [`src/solutions.rs`](src/solutions.rs); `cargo test -p patterns-10-extension --features solutions` runs the tests against them.
+
 ### 1. A slice extension [Level 1]
 
 Write a trait `SliceExt<T>` with two methods, `second(&self) -> Option<&T>` and `count_where(&self, pred) -> usize` (how many elements satisfy a predicate). Implement it once so that it works on `Vec`, arrays and slices alike.
@@ -1427,9 +1502,13 @@ Implement it for `[T]`, the unsized slice type. Method lookup auto-derefs `Vec<T
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
+/// Extra methods for every slice, `Vec` and array.
 pub trait SliceExt<T> {
+    /// The second element, if there is one.
     fn second(&self) -> Option<&T>;
+    /// How many elements satisfy `pred`.
     fn count_where<F: Fn(&T) -> bool>(&self, pred: F) -> usize;
 }
 
@@ -1441,22 +1520,9 @@ impl<T> SliceExt<T> for [T] {
         self.iter().filter(|x| pred(x)).count()
     }
 }
-
-fn main() {
-    let v = vec![10, 20, 30, 40];
-    assert_eq!(v.second(), Some(&20));
-    assert_eq!(v.count_where(|&x| x > 15), 3);
-
-    let arr = ["a", "bb", "ccc"];
-    assert_eq!(arr.second(), Some(&"bb"));
-    assert_eq!(arr.count_where(|s| s.len() >= 2), 2);
-
-    let empty: &[u8] = &[];
-    assert_eq!(empty.second(), None);
-    assert_eq!(v[..1].second(), None);
-    println!("ok");
-}
 ```
+
+This is module `ex1` in [`src/solutions.rs`](src/solutions.rs).
 
 One impl on `[T]` covers every contiguous container, because the receiver adjustment in method resolution (deref for `Vec`, unsizing for arrays) reaches `[T]` before giving up. Implementing for `Vec<T>` instead would leave arrays and slices out.
 
@@ -1464,7 +1530,7 @@ One impl on `[T]` covers every contiguous container, because the receiver adjust
 
 ### 2. An iterator adapter with a blanket impl [Level 2]
 
-Add a `pairs()` method to every iterator. It yields consecutive non-overlapping pairs `(a, b)` and drops a leftover last element: `(1..=5).pairs()` yields `(1, 2), (3, 4)`. It must be lazy (return an adapter struct), chain with std adapters, and work on `Box<dyn Iterator>`.
+Add a `pairs()` method to every iterator. It yields consecutive non-overlapping pairs `(a, b)` and drops a leftover last element: `(1..=5).pairs()` yields `(1, 2), (3, 4)`. It must be lazy (return an adapter struct), chain with std adapters, and work on `Box<dyn Iterator>`. A test checks the laziness: calling `pairs()` must not pull any item, and each pair pulls exactly two.
 
 <details>
 <summary>Hint</summary>
@@ -1476,7 +1542,9 @@ Define `struct Pairs<I> { iter: I }` with `impl<I: Iterator> Iterator for Pairs<
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
+/// Adapter returned by `pairs`: consecutive non-overlapping pairs.
 pub struct Pairs<I> {
     iter: I,
 }
@@ -1491,6 +1559,7 @@ impl<I: Iterator> Iterator for Pairs<I> {
 }
 
 pub trait PairsExt: Iterator {
+    /// `(1..=5).pairs()` yields `(1, 2), (3, 4)`; a leftover last element is dropped.
     fn pairs(self) -> Pairs<Self>
     where
         Self: Sized,
@@ -1500,22 +1569,9 @@ pub trait PairsExt: Iterator {
 }
 
 impl<I: Iterator + ?Sized> PairsExt for I {}
-
-fn main() {
-    let v: Vec<(i32, i32)> = (1..=5).pairs().collect();
-    assert_eq!(v, [(1, 2), (3, 4)]);
-
-    let sums: Vec<i32> = [1, 2, 3, 4].into_iter().pairs().map(|(a, b)| a + b).collect();
-    assert_eq!(sums, [3, 7]);
-
-    let boxed: Box<dyn Iterator<Item = char>> = Box::new("abcd".chars());
-    let words: Vec<String> = boxed.pairs().map(|(a, b)| format!("{a}{b}")).collect();
-    assert_eq!(words, ["ab", "cd"]);
-
-    assert_eq!(std::iter::empty::<u8>().pairs().next(), None);
-    println!("ok");
-}
 ```
+
+This is module `ex2` in [`src/solutions.rs`](src/solutions.rs).
 
 `Box<dyn Iterator>` is itself a sized `Iterator`, so the by-value `pairs` is available on it. The `?Sized` on the blanket impl additionally makes `dyn Iterator` an implementor, which matters for any `&mut self` methods you add later.
 
@@ -1523,7 +1579,7 @@ fn main() {
 
 ### 3. Context for your own error enum [Level 3]
 
-Given an error enum `ConfigError` with variants `Parse(ParseIntError)`, `Missing(String)` and `Context { msg, source: Box<ConfigError> }`, write a `Context` extension trait for `Result` and `Option` so that a config loader can write `cfg.get("width").context("width")?` and `w.parse().context("reading width")?`. Requirements: a missing key becomes `Missing`; a failed `Result` is wrapped in `Context`, converting its error through `From`; plain `?` on a `ParseIntError` still works; and contexts nest, so `Err(Missing("x")).context("inner").context("outer")` reports `outer: inner: x is missing`.
+Given an error enum `ConfigError` with variants `Parse(ParseIntError)`, `Missing(String)` and `Context { msg, source: Box<ConfigError> }`, write a `Context` extension trait for `Result` and `Option` so that a config loader can write `cfg.get("width").context("width")?` and `w.parse().context("reading width")?`. Requirements: a missing key becomes `Missing`; a failed `Result` is wrapped in `Context`, converting its error through `From`; plain `?` on a `ParseIntError` still works; and contexts nest, so `Err(Missing("x")).context("inner").context("outer")` reports `outer: inner: x is missing`. In `ex3` the enum, its `Display`, the `From` impl and the `size` loader are given; write `Error::source`, `report` and the two `Context` impls.
 
 <details>
 <summary>Hint</summary>
@@ -1535,29 +1591,8 @@ Bound the `Result` impl on `E: Into<ConfigError>` instead of `E: Error`. Your `F
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
-use std::collections::HashMap;
-use std::error::Error;
-use std::fmt;
-use std::num::ParseIntError;
-
-#[derive(Debug)]
-pub enum ConfigError {
-    Parse(ParseIntError),
-    Missing(String),
-    Context { msg: String, source: Box<ConfigError> },
-}
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ConfigError::Parse(_) => f.write_str("invalid number"),
-            ConfigError::Missing(key) => write!(f, "{key} is missing"),
-            ConfigError::Context { msg, .. } => f.write_str(msg),
-        }
-    }
-}
-
 impl Error for ConfigError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
@@ -1574,6 +1609,7 @@ impl From<ParseIntError> for ConfigError {
     }
 }
 
+/// The whole chain on one line: `"outer: inner: root"`.
 pub fn report(e: &dyn Error) -> String {
     let mut out = e.to_string();
     let mut cur = e.source();
@@ -1586,6 +1622,8 @@ pub fn report(e: &dyn Error) -> String {
 }
 
 pub trait Context<T> {
+    /// On `Result`: wrap the error in `ConfigError::Context`.
+    /// On `Option`: turn `None` into `ConfigError::Missing(msg)`.
     fn context(self, msg: &str) -> Result<T, ConfigError>;
 }
 
@@ -1603,35 +1641,9 @@ impl<T> Context<T> for Option<T> {
         self.ok_or_else(|| ConfigError::Missing(msg.to_string()))
     }
 }
-
-fn size(cfg: &HashMap<&str, &str>) -> Result<(u32, u32), ConfigError> {
-    let w = cfg.get("width").context("width")?;
-    let w: u32 = w.parse().context("reading width")?;
-    let h: u32 = cfg.get("height").context("height")?.parse()?;
-    Ok((w, h))
-}
-
-fn main() {
-    let ok = HashMap::from([("width", "80"), ("height", "24")]);
-    assert_eq!(size(&ok).unwrap(), (80, 24));
-
-    let bad_w = HashMap::from([("width", "8O"), ("height", "24")]);
-    let e = size(&bad_w).unwrap_err();
-    assert_eq!(report(&e), "reading width: invalid number: invalid digit found in string");
-
-    let no_h = HashMap::from([("width", "80")]);
-    assert_eq!(report(&size(&no_h).unwrap_err()), "height is missing");
-
-    let bad_h = HashMap::from([("width", "80"), ("height", "")]);
-    assert_eq!(report(&size(&bad_h).unwrap_err()), "invalid number: cannot parse integer from empty string");
-
-    // Contexts nest, because ConfigError: Into<ConfigError> (the reflexive From).
-    let nested: Result<(), ConfigError> = Err(ConfigError::Missing("x".into()));
-    let e = nested.context("inner").context("outer").unwrap_err();
-    assert_eq!(report(&e), "outer: inner: x is missing");
-    println!("ok");
-}
 ```
+
+This is the part of module `ex3` in [`src/solutions.rs`](src/solutions.rs) that you write; the enum, `Display`, `From<ParseIntError>` and the `size` loader (the config loader the exercise describes) are next to it. For example, `size` reports `reading width: invalid number: invalid digit found in string` for a width of `"8O"`, `height is missing` without a height, and `invalid number: cannot parse integer from empty string` for an empty height (plain `?`, no context).
 
 The `Into<ConfigError>` bound reuses every `From` impl you already have, so the extension trait and `?` agree on how errors convert. `Display` prints one layer and `source()` links to the next, so `report` never repeats a message.
 
@@ -1639,7 +1651,7 @@ The `Into<ConfigError>` bound reuses every `From` impl you already have, so the 
 
 ### 4. A sealed codec with a sealed hook [Level 4]
 
-Build a module `codec` with a trait `Codec` that is sealed (only `Upper` and `Rot13` implement it) and whose method `encode_raw` is also sealed with a token, so outside code can only encode through `codec::encode(&c, input)`, which prefixes the codec's name (`"rot13:Uryyb"`). Also provide `codec::all() -> Vec<Box<dyn Codec>>`, and make `Box<C>` a `Codec` whenever `C` is, so a boxed codec can be passed to `encode` directly.
+Build a module `codec` with a trait `Codec` that is sealed (only `Upper` and `Rot13` implement it) and whose method `encode_raw` is also sealed with a token, so outside code can only encode through `codec::encode(&c, input)`, which prefixes the codec's name (`"rot13:Uryyb"`). Also provide `codec::all() -> Vec<Box<dyn Codec>>`, and make `Box<C>` a `Codec` whenever `C` is, so a boxed codec can be passed to `encode` directly. In `ex4` the module layout, the seal and the token are given; fill in the codec bodies, the forwarding impl, `encode` and `all`. The trait's doc comment has `compile_fail` doctests (run by `cargo test`) that check outside code can neither implement `Codec` nor call `encode_raw`.
 
 <details>
 <summary>Hint</summary>
@@ -1651,6 +1663,7 @@ Put both `Sealed` and `Token` in one private module. The forwarding `impl<C: Cod
 <details>
 <summary>Show solution</summary>
 
+<!-- not checked: excerpt of src/solutions.rs, which cargo xtask check compiles and tests -->
 ```rust
 pub mod codec {
     mod private {
@@ -1713,27 +1726,9 @@ pub mod codec {
         vec![Box::new(Upper), Box::new(Rot13)]
     }
 }
-
-use codec::Codec;
-
-fn main() {
-    assert_eq!(codec::encode(&codec::Upper, "hi"), "upper:HI");
-    assert_eq!(codec::encode(&codec::Rot13, "Hello, World"), "rot13:Uryyb, Jbeyq");
-
-    let names: Vec<&str> = codec::all().iter().map(|c| c.name()).collect();
-    assert_eq!(names, ["upper", "rot13"]);
-
-    // Box<dyn Codec> is itself a Codec thanks to the forwarding impl.
-    for c in codec::all() {
-        let once = codec::encode(&c, "abc");
-        assert!(once.ends_with("ABC") || once.ends_with("nop"));
-    }
-    let once = codec::encode(&codec::Rot13, "abc");
-    let twice = codec::encode(&Box::new(codec::Rot13), once.strip_prefix("rot13:").unwrap());
-    assert_eq!(twice, "rot13:abc");
-    println!("ok");
-}
 ```
+
+This is module `ex4` in [`src/solutions.rs`](src/solutions.rs) with its doc comments left out (they hold the `compile_fail` doctests).
 
 The supertrait seal fixes the set of codecs, and the token keeps `encode_raw` callable only from inside the module, so `encode` is the single entry point and the name prefix can't be bypassed. A token-taking method is still dyn-compatible, which is why `Box<dyn Codec>` works. Downstream code can use every codec, box them and pass them around, but can't add one or call the raw hook.
 

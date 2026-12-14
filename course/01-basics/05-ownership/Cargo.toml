@@ -1,0 +1,12 @@
+[package]
+name = "basics-05-ownership"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Ownership, properly"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-05-ownership --features solutions
+solutions = []
+
+[dependencies]

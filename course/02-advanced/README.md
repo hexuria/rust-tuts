@@ -1,10 +1,20 @@
-*Interactive tutorial · 9 lessons*
+*Tutorial · 9 lessons*
 
 # Advanced Rust
 
 The sequel to [Rust Basics](../01-basics/README.md). Each lesson is one idea, a code sample, a "predict what happens" quiz and an exercise, with a deep dive behind it that goes all the way down: 14 to 16 quizzes, four graded exercises and a cheat sheet per topic.
 
 Every snippet was compiled with rustc 1.97 on the 2024 edition (the async examples against tokio 1.54). Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024). When you finish, carry on with [Rust Design Patterns](../03-patterns/README.md).
+
+### How to use this page
+
+Every code block below is real code in the [`00-overview`](00-overview/) crate (package `advanced-00-overview`):
+
+- runnable programs are in [`00-overview/examples/`](00-overview/examples/), named by section (`s01a_...`, `s01b_quiz_...`, `s01c_exercise_...`). Each block is followed by its run command, for example `cargo run -p advanced-00-overview --example s01a_parser_next_word`;
+- programs that must fail to compile (the quiz answers that are compiler errors) are in [`00-overview/snippets/`](00-overview/snippets/), each with the error code it must produce;
+- the exercise solutions on this page are examples too. The graded exercises with tests are in the deep dives.
+
+`cargo xtask check course/02-advanced/00-overview` runs every example, checks its recorded output, and checks that every snippet fails with the stated error.
 
 **Sections:** [1 · Lifetimes](#l1) · [2 · Traits](#l2) · [3 · Trait objects](#l3) · [4 · Closures](#l4) · [5 · Smart pointers](#l5) · [6 · Concurrency](#l6) · [7 · Async](#l7) · [8 · Macros](#l8) · [9 · Unsafe](#l9)
 
@@ -44,6 +54,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s01a_parser_next_word`
+
 **Quiz:** Change the method to `fn next_word(&mut self) -> Option<&str>` (the lifetime elided) and keep `main` as it is. What happens?
 
 - **A.** Nothing changes: the compiler infers `'a`
@@ -56,6 +68,8 @@ fn main() {
 **B.** error[E0597]: `p` does not live long enough
 
 Right. Elision ties the output to `&mut self`, so `first` now borrows from `p`, which is dropped at the end of the block while `first` is still used.
+
+▶ Must fail with E0597: [00-overview/snippets/s01b_quiz_elided_lifetime.rs](00-overview/snippets/s01b_quiz_elided_lifetime.rs)
 
 </details>
 
@@ -80,6 +94,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s01c_exercise_highlighter`
 
 </details>
 
@@ -119,6 +135,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s02a_blanket_impl_and_total`
+
 **Quiz:** What does rustc say about `impl fmt::Display for Vec<i32> { ... }` in your crate?
 
 - **A.** It compiles, because `Vec<i32>` is a concrete instantiation
@@ -131,6 +149,8 @@ fn main() {
 **C.** error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
 
 Right. That's the orphan rule: either the trait or the type must be yours. Wrap it in a newtype, `struct Lens(Vec<i32>)`, and implement `Display` for that.
+
+▶ Must fail with E0117: [00-overview/snippets/s02b_quiz_orphan_rule.rs](00-overview/snippets/s02b_quiz_orphan_rule.rs)
 
 </details>
 
@@ -159,6 +179,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s02c_exercise_vec2_total`
+
 </details>
 
 <a id="l3"></a>
@@ -186,6 +208,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s03a_shapes_vtable`
+
 **Quiz:** A trait has `fn put<T: ToString>(&mut self, value: T);`. What happens when you write `fn use_it(s: &dyn Store)`?
 
 - **A.** error[E0038]: the trait `Store` is not dyn compatible
@@ -197,6 +221,8 @@ fn main() {
 **A.** error[E0038]: the trait `Store` is not dyn compatible
 
 Right. A vtable has one slot per method, but a generic method would need one entry per `T`. Adding `where Self: Sized` to that method removes it from the vtable and makes the trait usable as `dyn`.
+
+▶ Must fail with E0038: [00-overview/snippets/s03b_quiz_generic_method_not_dyn.rs](00-overview/snippets/s03b_quiz_generic_method_not_dyn.rs)
 
 </details>
 
@@ -226,6 +252,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s03c_exercise_store_rescue`
+
 </details>
 
 <a id="l4"></a>
@@ -254,6 +282,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s04a_counter_and_lazy_chain`
+
 **Quiz:** What does this print?
 
 ```rust
@@ -262,6 +292,8 @@ fn main() {
     println!("{r:?}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s04b_quiz_collect_result`
 
 - **A.** `Ok([1, 3])`, skipping the bad item
 - **B.** `Err(ParseIntError { kind: InvalidDigit })`
@@ -301,6 +333,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s04c_exercise_countdown`
+
 </details>
 
 <a id="l5"></a>
@@ -328,6 +362,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s05a_rc_refcell_weak`
+
 **Quiz:** What happens here?
 
 ```rust
@@ -339,6 +375,8 @@ fn main() {
     println!("{a} {b}");
 }
 ```
+
+▶ Run (it panics): `cargo run -p advanced-00-overview --example s05b_quiz_refcell_double_borrow`
 
 - **A.** error[E0499] at compile time
 - **B.** Prints `5 5`
@@ -367,6 +405,8 @@ fn main() {
     println!("end of main");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s05c_exercise_drop_order`
 
 <details>
 <summary>Show solution</summary>
@@ -420,6 +460,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s06a_scoped_threads_arc_mutex`
+
 **Quiz:** You move an `Rc<i32>` into `thread::spawn(move || println!("{rc}"))`. What happens?
 
 - **A.** It compiles: the closure owns the only handle
@@ -431,6 +473,8 @@ fn main() {
 **B.** error[E0277]: `Rc<i32>` cannot be sent between threads safely
 
 Right. `Rc` uses a non-atomic counter, so it isn't `Send`, and `spawn` requires the closure to be `Send`. Switch to `Arc`.
+
+▶ Must fail with E0277: [00-overview/snippets/s06b_quiz_rc_not_send.rs](00-overview/snippets/s06b_quiz_rc_not_send.rs)
 
 </details>
 
@@ -455,6 +499,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s06c_exercise_atomic_counter`
 
 A pure counter needs atomicity but no ordering with other memory, so `Relaxed` is enough. Scoped threads let the closures borrow `count` directly.
 
@@ -490,6 +536,8 @@ async fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s07a_sequential_vs_join`
+
 **Quiz:** What does this program do?
 
 ```rust
@@ -501,6 +549,8 @@ async fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s07b_quiz_unawaited_future`
+
 - **A.** Prints `hello` then `after`
 - **B.** Warns "unused implementer of `Future` that must be used" and prints only `after`
 - **C.** error: `hello()` must be awaited
@@ -511,6 +561,8 @@ async fn main() {
 **B.** Warns "unused implementer of `Future` that must be used" and prints only `after`
 
 Right. Calling an async fn only builds the future. It's dropped unpolled, so its body never runs, and rustc notes that futures do nothing unless you `.await` or poll them.
+
+▶ Compiles with a warning: [00-overview/snippets/s07b_quiz_unawaited_future_warning.rs](00-overview/snippets/s07b_quiz_unawaited_future_warning.rs) (the same call without tokio, so plain rustc can check the warning)
 
 </details>
 
@@ -534,6 +586,8 @@ async fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s07c_exercise_join_three`
 
 </details>
 
@@ -562,6 +616,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s08a_hashmap_macro`
+
 **Quiz:** What happens?
 
 ```rust
@@ -573,6 +629,8 @@ fn main() {
     println!("{x}");
 }
 ```
+
+▶ Must fail with E0425: [00-overview/snippets/s08b_quiz_macro_hygiene.rs](00-overview/snippets/s08b_quiz_macro_hygiene.rs)
 
 - **A.** Prints `1`
 - **B.** error[E0425]: cannot find value `x` in this scope
@@ -610,6 +668,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s08c_exercise_max_macro`
+
 </details>
 
 <a id="l9"></a>
@@ -644,6 +704,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-00-overview --example s09a_split_at_mut`
+
 **Quiz:** What happens?
 
 ```rust
@@ -653,6 +715,8 @@ fn main() {
     println!("{}", *p);
 }
 ```
+
+▶ Must fail with E0133: [00-overview/snippets/s09b_quiz_raw_pointer_deref.rs](00-overview/snippets/s09b_quiz_raw_pointer_deref.rs)
 
 - **A.** error[E0133]: dereference of raw pointer is unsafe and requires unsafe block
 - **B.** error: creating a raw pointer requires an unsafe block
@@ -693,6 +757,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-00-overview --example s09c_exercise_swap_raw`
 
 </details>
 

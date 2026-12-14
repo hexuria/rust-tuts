@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["course/*/[0-9]*", "course/02-advanced/08-macros/derive", "xtask"]
+
+[workspace.package]
+edition = "2024"
+
+[workspace.dependencies]
+tokio = { version = "1.54", features = ["full"] }
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"

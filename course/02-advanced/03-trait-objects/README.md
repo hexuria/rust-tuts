@@ -2,7 +2,17 @@
 
 # Trait objects and dynamic dispatch
 
-What `dyn Trait` really is: a fat pointer, a vtable, a set of compiler rules about which traits can be erased, and the lifetime and auto trait defaults that come with it. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+What `dyn Trait` really is: a fat pointer, a vtable, a set of compiler rules about which traits can be erased, and the lifetime and auto trait defaults that come with it. Every code block below is checked with rustc 1.97 on the 2024 edition by this repository's checker; you can also paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+
+## How to use this lesson
+
+This directory is the Cargo package `advanced-03-trait-objects`.
+
+- Every runnable block is a program in [`examples/`](examples/). The line under the block gives the command, for example `cargo run -p advanced-03-trait-objects --example s01_heterogeneous_vec`.
+- Every block that is meant to fail is in [`snippets/`](snippets/), with the error it must produce on its first lines. Try `rustc --edition 2024 snippets/<name>.rs` to see the full message.
+- Quiz answers link to the program that proves them, inside the Answer block.
+- The exercises in section 9 live in [`src/exercises.rs`](src/exercises.rs): `cargo test -p advanced-03-trait-objects` runs the tests in [`tests/exercises.rs`](tests/exercises.rs) against your code, and `cargo test -p advanced-03-trait-objects --features solutions` runs them against [`src/solutions.rs`](src/solutions.rs).
+- `cargo xtask check course/02-advanced/03-trait-objects` checks everything at once.
 
 **Sections:** [1 · Static vs dynamic](#s1) · [2 · Fat pointers](#s2) · [3 · Vtables](#s3) · [4 · Dyn compatibility](#s4) · [5 · impl vs Box dyn](#s5) · [6 · Lifetimes and auto traits](#s6) · [7 · Upcasting and Any](#s7) · [8 · Error objects](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
@@ -41,6 +51,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s01_three_ways_to_dispatch`
 
 The first two are the same thing. Argument-position `impl Trait` is sugar for an anonymous generic parameter, so it is also monomorphized. The one visible difference is that the anonymous parameter cannot be named, so callers cannot use a turbofish on it (you will predict the error in section 5).
 
@@ -85,6 +97,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s01_heterogeneous_vec`
+
 That prints `circle 3`, `square 4` and `total 7`. Each `Box::new(Circle { .. })` is a `Box<Circle>` that coerces to `Box<dyn Shape>` because the `vec!` element type is known from the annotation.
 
 **Quiz:** This version uses `impl Shape` instead. What happens?
@@ -117,6 +131,8 @@ fn main() {
 
 Right. The error is "expected `Circle`, found `Square`". A slice has one element type, and `impl Shape` means one concrete type chosen by the caller. The function is fine; the `vec!` can never be built. Mixing types needs `Vec<Box<dyn Shape>>` or an enum.
 
+▶ Must fail with E0308: [snippets/quiz_s01_impl_slice_one_type.rs](snippets/quiz_s01_impl_slice_one_type.rs)
+
 </details>
 
 ### Pitfalls
@@ -148,6 +164,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s02_fat_pointer_sizes`
+
 All of these assertions pass on a 64-bit target. Every pointer to a DST is two words, whichever smart pointer wraps it. `Option<Box<dyn Debug>>` stays at 16 bytes because the data pointer can never be null, so `None` uses that niche.
 
 **Quiz:** On a 64-bit target, what does this print?
@@ -171,6 +189,8 @@ fn main() {
 **A.** `16`
 
 Right. A reference to a trait object is a fat pointer: one word for the data address and one for the vtable address.
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s02_size_of_dyn_ref`
 
 </details>
 
@@ -196,6 +216,8 @@ fn main() {
 
 Right. The outer box points at a `Box<dyn Debug>`, which is a sized 16-byte value, so the outer pointer is thin. Double boxing is a real trick for squeezing a trait object into one word (for example to pass it through a `*mut c_void` in FFI), at the cost of a second allocation and indirection.
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s02_box_box_is_thin`
+
 </details>
 
 ### No bare dyn values
@@ -209,6 +231,8 @@ fn main() {
     let x: dyn Debug = *b;
 }
 ```
+
+▶ Must fail with E0277: [snippets/s02_no_bare_dyn_values.rs](snippets/s02_no_bare_dyn_values.rs)
 
 ```text
 error[E0277]: the size for values of type `dyn Debug` cannot be known at compilation time
@@ -238,6 +262,8 @@ fn main() {
     assert_eq!(describe(&10u16), "10 (2 bytes)");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s02_maybe_sized_bound`
 
 `size_of_val` takes `&T` with `T: ?Sized`, which is how it can report 3 bytes for a `&dyn Debug` pointing at `[u8; 3]`. The next section shows where it gets that number.
 
@@ -292,6 +318,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s03_size_align_from_vtable`
+
 That prints sizes 1, 6, 40 and 24 with alignments 1, 2, 8 and 8, all read at run time through the same pointer type. Note the `&**it`: `it` is a `&Box<dyn Debug>`, and you want the size of the pointee, not of the box.
 
 ### Drop glue is always there
@@ -324,6 +352,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s03_drop_glue`
+
 **Quiz:** On a 64-bit target, what does this print?
 
 ```rust
@@ -347,6 +377,8 @@ fn main() {
 
 Right. `&b` is a `&Box<dyn Debug>`, whose pointee (the box) is a sized 16-byte fat pointer. `&*b` is a `&dyn Debug`, whose size comes from the vtable entry for `[u8; 3]`.
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s03_size_of_val_box`
+
 </details>
 
 ### Identity and vtable pointers
@@ -363,6 +395,8 @@ fn main() {
     assert!(std::ptr::addr_eq(a, b)); // compares addresses only, ignores the vtable
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s03_addr_eq`
 
 > `std::ptr::metadata` and `DynMetadata`, the typed way to pull a vtable out of a fat pointer, exist but are still unstable on 1.97: using them on stable fails with E0658 "use of unstable library feature `ptr\_metadata`".
 
@@ -384,6 +418,8 @@ trait Visitor {
 }
 fn run(v: &dyn Visitor) {}
 ```
+
+▶ Must fail with E0038: [snippets/s04_generic_method_not_dyn_compatible.rs](snippets/s04_generic_method_not_dyn_compatible.rs)
 
 ```text
 error[E0038]: the trait `Visitor` is not dyn compatible
@@ -428,6 +464,8 @@ fn run(v: &dyn Visitor) {
 **A.** E0038: `Visitor` is not dyn compatible, because `visit` has generic type parameters.
 
 Right. The error fires on the type `&dyn Visitor` itself, before any call is considered. A generic method cannot have a vtable slot, so the whole trait is not dyn compatible unless the method opts out.
+
+▶ Must fail with E0038: [snippets/quiz_s04_visitor_generic_method.rs](snippets/quiz_s04_visitor_generic_method.rs)
 
 </details>
 
@@ -476,6 +514,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s04_where_self_sized`
+
 This is how std keeps `Iterator` dyn compatible despite dozens of generic adapters: `map`, `filter` and `collect` all carry `where Self: Sized`. (They still work on a `Box<dyn Iterator>` because `Box<I>` itself implements `Iterator` and is sized.)
 
 **Quiz:** Same opt-out, but now we call it through the trait object. What happens?
@@ -507,6 +547,8 @@ fn main() {
 
 Right. The trait is dyn compatible, so `&dyn Visitor` is fine. The call is rejected with "the `visit` method cannot be invoked on a trait object", and rustc points at the `Sized` requirement. Note this error has no error code.
 
+▶ Must fail to compile: [snippets/quiz_s04_sized_method_on_dyn.rs](snippets/quiz_s04_sized_method_on_dyn.rs)
+
 </details>
 
 ### Receivers that are allowed
@@ -530,6 +572,8 @@ trait Job {
 
 fn _uses_dyn(_j: &dyn Job) {} // proves the trait is dyn compatible
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s04_allowed_receivers`
 
 Plain `self` by value is also allowed in the declaration, but calling it on a `Box<dyn Consume>` fails with E0161 "cannot move a value of type `dyn Consume`". Use `self: Box<Self>` instead; that is the shape of `FnOnce` for boxed closures.
 
@@ -563,6 +607,8 @@ fn main() {
 **B.** E0038: `Shape` is not dyn compatible, because it requires `Self: Sized`.
 
 Right. `Clone: Sized`, because `clone` returns `Self` by value. Making it a supertrait forces `Self: Sized` onto `Shape`, which no `dyn Shape` can satisfy.
+
+▶ Must fail with E0038: [snippets/quiz_s04_clone_supertrait.rs](snippets/quiz_s04_clone_supertrait.rs)
 
 </details>
 
@@ -604,6 +650,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s04_clone_box`
+
 The helper trait `ShapeClone` is dyn compatible (it returns `Box<dyn Shape>`, not `Self`), and the blanket impl means implementors only write `#[derive(Clone)]`. The `'static` bound is needed because a bare `Box<dyn Shape>` means `Box<dyn Shape + 'static>` (section 6). The `dyn-clone` crate packages the same idea as a macro.
 
 ### Pitfalls
@@ -630,6 +678,8 @@ fn label(verbose: bool) -> impl Display {
 }
 fn main() { println!("{}", label(true)); }
 ```
+
+▶ Must fail with E0308: [snippets/s05_impl_trait_two_types.rs](snippets/s05_impl_trait_two_types.rs)
 
 ```text
 error[E0308]: `if` and `else` have incompatible types
@@ -667,6 +717,8 @@ fn main() {
 
 Right. The return type is an expectation that flows into both branches, so each `Box::new(..)` is coerced to `Box<dyn Display>` on its own before the branches are unified.
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s05_boxed_return`
+
 </details>
 
 When the set of types is closed, an enum is often better than a box: no allocation, no vtable, and the caller can match on it.
@@ -700,6 +752,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s05_enum_instead_of_box`
+
 On a 64-bit target `Label` is 24 bytes, the same as the `String` inside it (the discriminant fits in a niche).
 
 ### impl Trait still wins for a single type
@@ -725,6 +779,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s05_impl_iterator_return`
+
 `evens` returns an unnameable `Filter<Range<u32>, {closure}>` with zero overhead. `evens_boxed` needs the box because the reversed and forward chains are different types.
 
 ### Argument position
@@ -748,6 +804,8 @@ fn main() { show_impl::<u8>(&7); }
 **A.** E0107: the function takes 0 generic arguments but 1 was supplied.
 
 Right. The anonymous parameter cannot be specified explicitly; rustc adds the note "`impl Trait` cannot be explicitly specified as a generic argument". For a public API where callers might need a turbofish, use a named type parameter.
+
+▶ Must fail with E0107: [snippets/quiz_s05_turbofish_impl_arg.rs](snippets/quiz_s05_turbofish_impl_arg.rs)
 
 </details>
 
@@ -795,6 +853,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s05_struct_fields`
+
 Pick the generic form for libraries where users choose a type once and want zero cost. Pick the boxed form when the value is chosen at run time, swapped later, or stored alongside others of different types, or when the type parameter would leak through half your API.
 
 ### Pitfalls
@@ -837,6 +897,8 @@ fn main() {
 
 Right. The parameter is `Box<dyn Fn() -> usize + 'static>`, so the closure may not borrow `name`. rustc even explains it: "due to object lifetime defaults, `Box<dyn Fn() -> usize>` actually means `Box<(dyn Fn() -> usize + 'static)>`".
 
+▶ Must fail with E0597: [snippets/quiz_s06_box_dyn_static_default.rs](snippets/quiz_s06_box_dyn_static_default.rs)
+
 </details>
 
 If the callee does not need to keep the closure past a borrow, say so with an explicit bound:
@@ -854,6 +916,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s06_explicit_object_lifetime`
 
 References are more forgiving, because the default follows the reference's own lifetime. This compiles without any annotation, including inside a struct:
 
@@ -877,6 +941,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s06_ref_object_lifetime`
 
 A `Box<dyn Display>` field in that same struct would be `'static` again, regardless of the struct's `'a`, and storing `Box::new(r)` in it fails with the same E0597 note. Write `Box<dyn Display + 'a>` when a boxed field should be allowed to borrow.
 
@@ -902,6 +968,8 @@ fn main() { println!("{}", show(&1)); }
 
 Right. A trait object has a single vtable pointer, so it can only describe one trait hierarchy. rustc suggests the standard workaround: "consider creating a new trait with all of these as supertraits".
 
+▶ Must fail with E0225: [snippets/quiz_s06_two_non_auto_traits.rs](snippets/quiz_s06_two_non_auto_traits.rs)
+
 </details>
 
 ```rust
@@ -920,6 +988,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s06_combined_trait`
 
 The vtable for `dyn Both` includes the methods of both supertraits. The `?Sized` on the blanket impl lets `str` and other DSTs implement it too.
 
@@ -943,6 +1013,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s06_send_trait_objects`
 
 The check then happens at the coercion: `Box::new(Shared(Rc::new(1)))` into `Box<dyn Task + Send>` fails with "`Rc<u32>` cannot be sent between threads safely". Coercions can drop auto traits (`Box<dyn Task + Send + Sync>` to `Box<dyn Task + Send>` to `Box<dyn Task>`), but never add them back: that is E0308 "expected trait `Task + Send`, found trait `Task`".
 
@@ -989,6 +1061,8 @@ fn main() {
 
 Right. Upcasting is an implicit coercion, so passing `p` where `&dyn Animal` is expected just works. The compiler swaps the `Pet` vtable pointer for the matching `Animal` vtable.
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s07_implicit_upcast`
+
 </details>
 
 ```rust
@@ -1023,6 +1097,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s07_upcasting`
 
 ### Any and downcasting
 
@@ -1063,6 +1139,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s07_any_downcast`
+
 **Quiz:** What does this print?
 
 ```rust
@@ -1084,6 +1162,8 @@ fn main() {
 **C.** `None`
 
 Right. Nothing constrains the literal, so it defaults to `i32` before it is erased. Downcasting compares exact `TypeId`s, and `i32` is not `i64`. There are no numeric conversions in `Any`.
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s07_downcast_literal_type`
 
 </details>
 
@@ -1107,6 +1187,8 @@ fn main() {
 **A.** `false`
 
 Right. `Box<dyn Any>` is itself `'static`, so it implements `Any` through the blanket impl. Method resolution finds that impl on the box first and returns the `TypeId` of `Box<dyn Any>`. Write `(*b).type_id()` to dispatch through the vtable.
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s07_type_id_of_box`
 
 </details>
 
@@ -1148,9 +1230,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s07_downcast_own_trait`
+
 ### Pitfalls
 
-- Calling `.type_id()` on a `Box<dyn Any>` or `&Box<dyn Any>`. Deref to the `dyn Any` first.
+- Calling `.type_id()` on a `Box<dyn Any>` or `&Box<dyn Any>`. Deref to the `dyn Any` first. Clippy catches the `Box<dyn Any>` case with its default lint `clippy::type_id_on_box`.
 - Expecting `downcast_ref::<dyn OtherTrait>()` to work. The target must be `Sized`, so rustc rejects it with E0277; `Any` only recovers concrete types.
 - Using `Any` as a substitute for a proper trait or enum. Each downcast is a type test that the compiler cannot check for exhaustiveness.
 
@@ -1234,6 +1318,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s08_box_dyn_error`
+
 Things to notice:
 
 - `?` boxed a `ParseIntError`, and `.into()` boxed a string into a private std error type that implements `Error`.
@@ -1277,6 +1363,8 @@ fn main() {
 
 Right. The first error came from `?` on a `ParseIntError`, so the box holds exactly that type. The second was built from a `&str`; its concrete type is a private std wrapper, so the downcast fails even though its `Display` output is fine.
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s08_downcast_boxed_error`
+
 </details>
 
 ### Two edges worth knowing
@@ -1290,6 +1378,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 ```
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example s08_main_returns_result` (it exits with status 1 on purpose, so the checker only builds it)
 
 ```text
 Error: ParseIntError { kind: InvalidDigit }
@@ -1337,6 +1427,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-03-trait-objects --example s08_enum_dispatch`
+
 Here `AnyShape` is 16 bytes on a 64-bit target and lives inline in the `Vec`: no allocation per element, no pointer chasing, and a `match` the optimizer can inline through. Enum dispatch wins when the variants are few and closed, when you call methods in hot loops, and when you want exhaustive matching. Trait objects win when downstream crates must add their own implementations, when variants differ wildly in size (the enum is as big as its largest variant), or when the set is open-ended, like plugins.
 
 ### Pitfalls
@@ -1349,7 +1441,7 @@ Here `AnyShape` is 16 bytes on a 64-bit target and lives inline in the `Vec`: no
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution.
+Ordered from warm-up to harder. Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a module (`ex1_plugins`, `ex2_store`, `ex3_dyn_eq`, `ex4_event_bus`) whose bodies are `todo!()`. Check your work with `cargo test -p advanced-03-trait-objects`. The reference solution is [`src/solutions.rs`](src/solutions.rs) (`cargo test -p advanced-03-trait-objects --features solutions`), and the solution blocks below show the same code.
 
 ### 1. A plugin pipeline [Level 1]
 
@@ -1366,63 +1458,84 @@ Let `add` take `p: impl Plugin + 'static` and box it inside, so callers never wr
 <summary>Show solution</summary>
 
 ```rust
-trait Plugin {
+/// A string transformation step. `apply` takes `&mut self` so a plugin can keep state.
+pub trait Plugin {
     fn name(&self) -> &str;
     fn apply(&mut self, input: String) -> String;
 }
 
-struct Upper;
+/// Uppercases its input.
+pub struct Upper;
 impl Plugin for Upper {
-    fn name(&self) -> &str { "upper" }
-    fn apply(&mut self, input: String) -> String { input.to_uppercase() }
+    fn name(&self) -> &str {
+        "upper"
+    }
+    fn apply(&mut self, input: String) -> String {
+        input.to_uppercase()
+    }
 }
 
-struct Suffix(&'static str);
+/// Appends a fixed suffix.
+pub struct Suffix(pub &'static str);
 impl Plugin for Suffix {
-    fn name(&self) -> &str { "suffix" }
-    fn apply(&mut self, input: String) -> String { input + self.0 }
+    fn name(&self) -> &str {
+        "suffix"
+    }
+    fn apply(&mut self, input: String) -> String {
+        input + self.0
+    }
 }
 
-struct Counter { calls: u32 }
+/// Appends `#n`, where `n` counts how many times this plugin has run.
+pub struct Counter {
+    pub calls: u32,
+}
 impl Plugin for Counter {
-    fn name(&self) -> &str { "counter" }
+    fn name(&self) -> &str {
+        "counter"
+    }
     fn apply(&mut self, input: String) -> String {
         self.calls += 1;
         format!("{input}#{}", self.calls)
     }
 }
 
-struct Pipeline {
+/// Runs a string through every plugin, in the order they were added.
+#[derive(Default)]
+pub struct Pipeline {
     plugins: Vec<Box<dyn Plugin>>,
 }
 
 impl Pipeline {
-    fn new() -> Self { Pipeline { plugins: Vec::new() } }
-    fn add(&mut self, p: impl Plugin + 'static) -> &mut Self {
+    pub fn new() -> Self {
+        Pipeline {
+            plugins: Vec::new(),
+        }
+    }
+
+    /// Adds a plugin by value (boxing is an internal detail) and allows chaining.
+    pub fn add(&mut self, p: impl Plugin + 'static) -> &mut Self {
         self.plugins.push(Box::new(p));
         self
     }
-    fn run(&mut self, input: &str) -> String {
+
+    /// Feeds `input` through every plugin in order.
+    pub fn run(&mut self, input: &str) -> String {
         let mut s = input.to_string();
         for p in self.plugins.iter_mut() {
             s = p.apply(s);
         }
         s
     }
-    fn names(&self) -> Vec<&str> {
+
+    /// The plugin names, in order.
+    pub fn names(&self) -> Vec<&str> {
         self.plugins.iter().map(|p| p.name()).collect()
     }
 }
-
-fn main() {
-    let mut pipe = Pipeline::new();
-    pipe.add(Upper).add(Suffix("!")).add(Counter { calls: 0 });
-    assert_eq!(pipe.names(), vec!["upper", "suffix", "counter"]);
-    assert_eq!(pipe.run("hi"), "HI!#1");
-    assert_eq!(pipe.run("yo"), "YO!#2");
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-03-trait-objects --features solutions`: this is module `ex1_plugins` in [src/solutions.rs](src/solutions.rs).
 
 Each element of the `Vec` is a fat pointer to a different concrete type, and `p.apply(s)` goes through that element's vtable, including the mutable access to `Counter`'s state. Taking `impl Plugin + 'static` in `add` keeps the boxing an internal detail.
 
@@ -1446,7 +1559,11 @@ trait Store {
 fn _use(_s: &dyn Store) {}
 ```
 
+▶ Must fail with E0038: [snippets/s09_ex2_store_not_dyn_compatible.rs](snippets/s09_ex2_store_not_dyn_compatible.rs)
+
 Make it dyn compatible without deleting either method, so that concrete stores still have `empty()` and `get::<T>()`. Then give trait objects a typed getter too, called `get_as::<T>()`, that also works for a store that borrows local data.
+
+In `src/exercises.rs` the signatures of `ex2_store` already carry the fix, because the tests could not compile without it. Implement the bodies, then take the fix apart: delete one `where Self: Sized` and the crate fails with E0038; change `impl dyn Store + '_` to `impl dyn Store` and the test with the borrowing store fails with E0597.
 
 <details>
 <summary>Hint</summary>
@@ -1462,10 +1579,11 @@ Two different reasons block it (look at the two "because" notes). Both are solve
 use std::collections::HashMap;
 use std::str::FromStr;
 
-trait Store {
+/// A key/value store. `empty` and `get` are opted out of the vtable with
+/// `where Self: Sized`, so `dyn Store` is allowed while concrete stores keep both.
+pub trait Store {
     fn raw(&self, key: &str) -> Option<String>;
 
-    // Opted out of the vtable so the trait stays dyn compatible.
     fn empty() -> Self
     where
         Self: Sized;
@@ -1478,48 +1596,44 @@ trait Store {
     }
 }
 
-// The same typed helper for trait objects, as an inherent impl on dyn Store.
+// A generic helper for trait objects: an inherent method on the trait object type.
+// `+ '_` makes it available on non-'static objects too.
 impl dyn Store + '_ {
-    fn get_as<T: FromStr>(&self, key: &str) -> Option<T> {
+    pub fn get_as<T: FromStr>(&self, key: &str) -> Option<T> {
         self.raw(key)?.parse().ok()
     }
 }
 
-struct MapStore(HashMap<String, String>);
+/// A store backed by a `HashMap`.
+pub struct MapStore(pub HashMap<String, String>);
+
 impl Store for MapStore {
-    fn raw(&self, key: &str) -> Option<String> { self.0.get(key).cloned() }
-    fn empty() -> Self { MapStore(HashMap::new()) }
+    fn raw(&self, key: &str) -> Option<String> {
+        self.0.get(key).cloned()
+    }
+    fn empty() -> Self {
+        MapStore(HashMap::new())
+    }
 }
 
-fn main() {
-    let mut m = MapStore::empty();
-    m.0.insert("port".into(), "8080".into());
-    m.0.insert("name".into(), "svc".into());
+/// A store that borrows local data and answers every key with it.
+pub struct Borrowing<'a>(pub &'a str);
 
-    // concrete: the Sized-only generic method works
-    assert_eq!(m.get::<u16>("port"), Some(8080));
-
-    // dynamic: use the inherent helper
-    let d: &dyn Store = &m;
-    assert_eq!(d.get_as::<u16>("port"), Some(8080));
-    assert_eq!(d.get_as::<u16>("name"), None);
-    assert_eq!(d.raw("name").as_deref(), Some("svc"));
-
-    // works for a non-'static object too, thanks to + '_
-    let local = String::from("x");
-    struct Borrowing<'a>(&'a str);
-    impl Store for Borrowing<'_> {
-        fn raw(&self, _key: &str) -> Option<String> { Some(self.0.to_string()) }
-        fn empty() -> Self { Borrowing("") }
+impl Store for Borrowing<'_> {
+    fn raw(&self, _key: &str) -> Option<String> {
+        Some(self.0.to_string())
     }
-    let b = Borrowing(&local);
-    let bd: &dyn Store = &b;
-    assert_eq!(bd.get_as::<String>("any"), Some("x".to_string()));
-    println!("ok");
+    fn empty() -> Self {
+        Borrowing("")
+    }
 }
 ```
 
+▶ Checked by `cargo test -p advanced-03-trait-objects --features solutions`: this is module `ex2_store` in [src/solutions.rs](src/solutions.rs).
+
 `where Self: Sized` removes `empty` and `get` from the vtable, which makes the trait dyn compatible while concrete types keep both. The inherent `impl dyn Store + '_` adds a generic method to the trait object type itself; it is generic, but it is not a vtable entry, so that is allowed. Without `+ '_` the block would mean `impl dyn Store + 'static`, and calling `get_as` on the borrowing store fails with E0597 ("argument requires that `local` is borrowed for `'static`").
+
+▶ Must fail with E0597: [snippets/s09_ex2_impl_dyn_without_lifetime.rs](snippets/s09_ex2_impl_dyn_without_lifetime.rs)
 
 </details>
 
@@ -1541,18 +1655,18 @@ Give the helper trait a method `fn dyn_eq(&self, other: &dyn Shape) -> bool` wit
 use std::any::Any;
 use std::fmt::Debug;
 
-trait Shape: DynEq + Debug {
+pub trait Shape: DynEq + Debug {
     fn area(&self) -> f64;
 }
 
-// Helper supertrait with a blanket impl, same trick as clone_box.
-trait DynEq: Any {
+/// Helper supertrait with a blanket impl, the same trick as `clone_box`.
+pub trait DynEq: Any {
     fn dyn_eq(&self, other: &dyn Shape) -> bool;
 }
 
 impl<T: Shape + PartialEq> DynEq for T {
     fn dyn_eq(&self, other: &dyn Shape) -> bool {
-        // upcast dyn Shape -> dyn Any, then try to recover a &T
+        // Upcast dyn Shape to dyn Any, then try to recover a &T.
         let other: &dyn Any = other;
         other.downcast_ref::<T>().is_some_and(|o| self == o)
     }
@@ -1565,27 +1679,33 @@ impl PartialEq for dyn Shape {
 }
 
 #[derive(Debug, PartialEq)]
-struct Circle { r: f64 }
-#[derive(Debug, PartialEq)]
-struct Square { side: f64 }
-impl Shape for Circle { fn area(&self) -> f64 { 3.0 * self.r * self.r } }
-impl Shape for Square { fn area(&self) -> f64 { self.side * self.side } }
+pub struct Circle {
+    pub r: f64,
+}
 
-fn main() {
-    let a: Box<dyn Shape> = Box::new(Circle { r: 1.0 });
-    let b: Box<dyn Shape> = Box::new(Circle { r: 1.0 });
-    let c: Box<dyn Shape> = Box::new(Circle { r: 2.0 });
-    let s: Box<dyn Shape> = Box::new(Square { side: 1.0 });
-    assert!(*a == *b);        // compare the dyn Shape values
-    assert!(*a != *c);
-    assert!(*a != *s);        // different concrete types are never equal
-    assert_eq!(vec![a, s], vec![b, Box::new(Square { side: 1.0 }) as Box<dyn Shape>]);
-    assert_eq!(c.area(), 12.0);
-    println!("ok");
+#[derive(Debug, PartialEq)]
+pub struct Square {
+    pub side: f64,
+}
+
+impl Shape for Circle {
+    fn area(&self) -> f64 {
+        3.0 * self.r * self.r
+    }
+}
+
+impl Shape for Square {
+    fn area(&self) -> f64 {
+        self.side * self.side
+    }
 }
 ```
 
-The blanket impl knows the concrete `T` for `self`, and upcasting plus `downcast_ref::<T>` checks that `other` has the same type before delegating to `T::eq`. Comparing `*a == *b` calls the impl on `dyn Shape` directly. Be aware that writing `a == b` on two `Box<dyn Shape>` values compiles but moves `b` on rustc 1.97 (a later use is E0382), so compare the derefs or references. The `Vec` comparison works because `Box<T: ?Sized + PartialEq>` forwards to the `dyn Shape` impl.
+▶ Checked by `cargo test -p advanced-03-trait-objects --features solutions`: this is module `ex3_dyn_eq` in [src/solutions.rs](src/solutions.rs).
+
+The blanket impl knows the concrete `T` for `self`, and upcasting plus `downcast_ref::<T>` checks that `other` has the same type before delegating to `T::eq`. Comparing `*a == *b` (as the tests do) calls the impl on `dyn Shape` directly. Be aware that writing `a == b` on two `Box<dyn Shape>` values compiles but moves `b` on rustc 1.97 (a later use is E0382), so compare the derefs or references. The `Vec` comparison works because `Box<T: ?Sized + PartialEq>` forwards to the `dyn Shape` impl.
+
+▶ Must fail with E0382: [snippets/s09_ex3_box_eq_moves_rhs.rs](snippets/s09_ex3_box_eq_moves_rhs.rs)
 
 </details>
 
@@ -1605,30 +1725,37 @@ Key the map by `TypeId::of::<E>()` and store `Vec<Box<dyn Fn(&dyn Any)>>`. In `s
 
 ```rust
 use std::any::{Any, TypeId};
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
 type Handler = Box<dyn Fn(&dyn Any)>;
 
 #[derive(Default)]
-struct EventBus {
+pub struct EventBus {
     handlers: HashMap<TypeId, Vec<Handler>>,
 }
 
 impl EventBus {
-    fn subscribe<E: 'static>(&mut self, f: impl Fn(&E) + 'static) {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a handler for events of type `E`.
+    pub fn subscribe<E: 'static>(&mut self, f: impl Fn(&E) + 'static) {
         let wrapped: Handler = Box::new(move |ev: &dyn Any| {
             // Keyed by TypeId::of::<E>(), so this downcast cannot fail.
             if let Some(e) = ev.downcast_ref::<E>() {
                 f(e);
             }
         });
-        self.handlers.entry(TypeId::of::<E>()).or_default().push(wrapped);
+        self.handlers
+            .entry(TypeId::of::<E>())
+            .or_default()
+            .push(wrapped);
     }
 
-    /// Returns how many handlers ran.
-    fn publish<E: 'static>(&self, event: &E) -> usize {
+    /// Calls every handler registered for exactly `E`, in registration order,
+    /// and returns how many ran.
+    pub fn publish<E: 'static>(&self, event: &E) -> usize {
         match self.handlers.get(&TypeId::of::<E>()) {
             Some(list) => {
                 for h in list {
@@ -1640,28 +1767,9 @@ impl EventBus {
         }
     }
 }
-
-struct UserCreated { name: String }
-struct OrderPlaced { id: u32 }
-
-fn main() {
-    let log = Rc::new(RefCell::new(Vec::<String>::new()));
-    let mut bus = EventBus::default();
-
-    let l = Rc::clone(&log);
-    bus.subscribe(move |e: &UserCreated| l.borrow_mut().push(format!("welcome {}", e.name)));
-    let l = Rc::clone(&log);
-    bus.subscribe(move |e: &UserCreated| l.borrow_mut().push(format!("audit {}", e.name)));
-    let l = Rc::clone(&log);
-    bus.subscribe(move |e: &OrderPlaced| l.borrow_mut().push(format!("order {}", e.id)));
-
-    assert_eq!(bus.publish(&UserCreated { name: "ana".into() }), 2);
-    assert_eq!(bus.publish(&OrderPlaced { id: 7 }), 1);
-    assert_eq!(bus.publish(&42u8), 0);
-    assert_eq!(*log.borrow(), vec!["welcome ana", "audit ana", "order 7"]);
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-03-trait-objects --features solutions`: this is module `ex4_event_bus` in [src/solutions.rs](src/solutions.rs).
 
 Type erasure happens in exactly one place, the wrapper closure, and the `TypeId` key guarantees the downcast inside it always succeeds, so the public API stays fully typed. `E: 'static` is required by `Any` and `TypeId::of`, and the closure must be `'static` because it is stored in a `Box<dyn Fn(&dyn Any)>`, which defaults to `+ 'static`.
 
@@ -1712,6 +1820,8 @@ fn main() {
 **C.** `12`
 
 Right. The annotation gives `vec!` an expected element type, so each boxed closure coerces to `Box<dyn Fn(i32) -> i32>` and the closure parameter types are inferred from it. The fold applies them in order: (5 + 1) \* 2 = 12.
+
+▶ Run: `cargo run -p advanced-03-trait-objects --example quiz_s10_fold_boxed_closures`
 
 </details>
 

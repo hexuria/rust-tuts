@@ -2,7 +2,18 @@
 
 # Smart pointers and interior mutability
 
-What `Box`, `Rc`, `Weak`, `Cell`, `RefCell`, the lazy cells and `Cow` actually do at runtime: their layout, when they drop, how they count, and exactly how they fail. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+What `Box`, `Rc`, `Weak`, `Cell`, `RefCell`, the lazy cells and `Cow` actually do at runtime: their layout, when they drop, how they count, and exactly how they fail. Every code block below is checked with rustc 1.97 on the 2024 edition by this repository's checker; you can also paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+
+## How to use this lesson
+
+This directory is the Cargo package `advanced-05-smart-pointers`.
+
+- Every runnable block is a program in [`examples/`](examples/). The line under the block gives the command, for example `cargo run -p advanced-05-smart-pointers --example s01_move_out_of_box`. Blocks that are fragments in the text (no `fn main`) are completed in the example file with the definitions they rely on.
+- Every block that is meant to fail is in [`snippets/`](snippets/), with the expected error on its first lines. Try `rustc --edition 2024 snippets/<name>.rs` to see the full message. Some claims in the prose that have no code block of their own also link to a snippet or example that proves them.
+- Examples that are meant to panic say so in their first lines; `cargo run` then exits with status 101.
+- Quiz answers link to the program that proves them, inside the Answer block.
+- The exercises in section 9 live in [`src/exercises.rs`](src/exercises.rs): `cargo test -p advanced-05-smart-pointers` runs the tests in [`tests/exercises.rs`](tests/exercises.rs) against your code, and `cargo test -p advanced-05-smart-pointers --features solutions` runs them against [`src/solutions.rs`](src/solutions.rs).
+- `cargo xtask check course/02-advanced/05-smart-pointers` checks everything at once.
 
 **Sections:** [1 · Box](#s1) · [2 · Deref](#s2) · [3 · Drop](#s3) · [4 · Rc and Weak](#s4) · [5 · Cell](#s5) · [6 · RefCell](#s6) · [7 · Lazy cells](#s7) · [8 · Cow and choosing](#s8) · [Exercises](#s9) · [Cheat sheet](#s10)
 
@@ -23,11 +34,15 @@ fn main() {
 }
 ```
 
-After `let s = *b;` the `String` belongs to `s` and `b` counts as moved. The now empty heap block is freed when `b` goes out of scope, not at the move (a logging global allocator confirms the timing). Using `b` again is the usual error:
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_move_out_of_box`
+
+After `let s = *b;` the `String` belongs to `s` and `b` counts as moved. The now empty heap block is freed when `b` goes out of scope, not at the move (a logging global allocator confirms the timing: `cargo run -p advanced-05-smart-pointers --example s01_box_freed_at_scope_end`). Using `b` again is the usual error:
 
 ```text
 error[E0382]: borrow of moved value: `b`
 ```
+
+▶ Must fail with E0382: [snippets/s01_use_box_after_move.rs](snippets/s01_use_box_after_move.rs)
 
 ```rust
 fn main() {
@@ -37,6 +52,8 @@ fn main() {
     println!("{l} {r}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_partial_move_out_of_box`
 
 **Quiz:** Swap the `Box` for an `Rc`. What happens?
 
@@ -57,6 +74,8 @@ println!("{s}");
 
 Right. `*r` goes through `Deref::deref`, which returns `&String`, and you cannot move out of a shared reference. Other owners may still point at the value. Only `Box` gets built-in move semantics for `*`. Use `Rc::try_unwrap` or `Rc::into_inner` to take the value out when you hold the last strong reference.
 
+▶ Must fail with E0507: [snippets/quiz_s01_move_out_of_rc.rs](snippets/quiz_s01_move_out_of_rc.rs)
+
 </details>
 
 ### Recursive types need indirection
@@ -71,16 +90,21 @@ enum List {
 fn main() {}
 ```
 
+▶ Must fail with E0072: [snippets/s01_recursive_type_infinite_size.rs](snippets/s01_recursive_type_infinite_size.rs)
+
 ```text
 error[E0072]: recursive type `List` has infinite size
- --> b02e_recursive.rs:1:1
+ --> snippets/s01_recursive_type_infinite_size.rs:4:1
   |
-1 | enum List {
+4 | enum List {
   | ^^^^^^^^^
-2 |     Cons(i32, List),
+5 |     Cons(i32, List),
   |               ---- recursive without indirection
   |
 help: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle
+  |
+5 |     Cons(i32, Box<List>),
+  |               ++++    +
 ```
 
 A `Box<List>` has a known size (one pointer), so the cycle is broken:
@@ -107,6 +131,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_box_list`
+
 ```text
 6
 16
@@ -130,7 +156,7 @@ impl Shape for Square {
     fn area(&self) -> f64 { self.0 * self.0 }
 }
 impl Shape for Circle {
-    fn area(&self) -> f64 { 3.14 * self.0 * self.0 }
+    fn area(&self) -> f64 { std::f64::consts::PI * self.0 * self.0 }
 }
 
 fn main() {
@@ -139,6 +165,8 @@ fn main() {
     println!("{total:.2}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_box_dyn_shapes`
 
 `Box<[T]>` is what a `Vec<T>` becomes once it stops growing: pointer and length, no capacity. `into_boxed_slice` shrinks the allocation to fit, which you can observe on the way back:
 
@@ -158,6 +186,8 @@ fn main() {
     println!("{name}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_boxed_slice_and_str`
 
 ```text
 vec: len 3 cap 10
@@ -182,6 +212,8 @@ fn main() {
     println!("{}", size_of::<Vec<i32>>());              // pointer + capacity + length
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s01_box_sizes`
 
 ```text
 8
@@ -210,7 +242,7 @@ Right. `Box` is guaranteed non-null, so `None` is stored as the null pointer and
 
 ### Pitfalls
 
-- `Box::new([0u8; 16 * 1024 * 1024])` builds the array on the stack first and then moves it. In an unoptimized build that overflowed the main thread's stack in our test (with `-O` it ran). Build large buffers on the heap directly: `vec![0u8; n].into_boxed_slice()`.
+- `Box::new([0u8; 16 * 1024 * 1024])` builds the array on the stack first and then moves it. In an unoptimized build (rustc 1.97, x86_64 Linux, 8 MiB main thread stack) that overflows the stack; with `-O` it runs. Build large buffers on the heap directly: `vec![0u8; n].into_boxed_slice()`.
 - `Box<Vec<T>>` is a pointer to a pointer. A `Vec` already owns heap memory, so the extra box rarely buys anything.
 - Take `&T`, not `&Box<T>`, in function parameters. Deref coercion turns `&Box<T>` into `&T` at the call site, and the `&T` version also accepts values that are not boxed.
 - Recursion through `Box` also means recursive drop. A long `Option<Box<Node>>` chain can overflow the stack when it is dropped (Exercise 2 fixes that).
@@ -262,6 +294,8 @@ fn main() {
     greet(&bb);                // &Box<MyBox<String>> -> &MyBox<String> -> &String -> &str
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s02_mybox_deref`
 
 ```text
 hello, ferris
@@ -317,6 +351,8 @@ fn main() {
 
 Right. Method lookup tries the receiver type `Stack` first, finds the inherent `Stack::len`, and stops. It only reaches `Vec::len` through an explicit `(*s).len()`. `first` exists only on the slice, so lookup continues through `Deref` to `Vec` and then to `[i32]`.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s02_inherent_method_shadows`
+
 </details>
 
 ### Where coercion does not happen
@@ -341,6 +377,8 @@ fn main() {
 **B.** No: `error[E0308]: mismatched types`, expected `Box<String>`, found `&str`.
 
 Right. `==` is `PartialEq::eq`, and `Box<T>` only implements `PartialEq<Box<T>>`. No deref is inserted for operator operands. Write `*b == "hi"` (`String: PartialEq<&str>`) or `b.as_str() == "hi"`.
+
+▶ Must fail with E0308: [snippets/quiz_s02_no_deref_for_operators.rs](snippets/quiz_s02_no_deref_for_operators.rs)
 
 </details>
 
@@ -375,6 +413,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0277: [snippets/s02_deref_inheritance_generic_fails.rs](snippets/s02_deref_inheritance_generic_fails.rs)
+
 ```text
 error[E0277]: `Employee` doesn't implement `std::fmt::Display`
 ```
@@ -389,6 +429,8 @@ fn main() {
     show_person(&e);  // concrete target type: coercion applies
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s02_deref_inheritance_workarounds`
 
 ### Pitfalls
 
@@ -428,6 +470,8 @@ fn make(name: &'static str) -> Noisy {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s03_noisy_types`
+
 Locals, struct fields, tuples, arrays and temporaries:
 
 ```rust
@@ -452,17 +496,22 @@ println!("-- temporaries");
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s03_drop_order_basics`
+
 ```text
 drop c
 drop b
 drop a
+-- struct fields
 drop Pair (fields still alive: first second)
 drop first
 drop second
+-- tuple and array
 drop e0
 drop e1
 drop t0
 drop t1
+-- temporaries
 drop temp
 after let, len = 4
 ```
@@ -499,6 +548,8 @@ fn main() {
 
 Right. The order of a struct expression does not matter. The outer `Drop` runs first with all fields alive, then fields drop in the order they are declared in the struct definition.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s03_field_drop_order`
+
 </details>
 
 ### let \_, assignment and moves
@@ -517,6 +568,8 @@ Right. The order of a struct expression does not matter. The outer `Drop` runs f
     let _ = &x;
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s03_let_underscore_and_assignment`
 
 ```text
 drop underscore
@@ -551,6 +604,8 @@ fn main() {
 
 Right. `let _ =` with a fresh value drops it at the semicolon. Shadowing does not drop anything: the first `v` is just unnamed from then on, and both are dropped at the end of scope in reverse declaration order.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s03_shadowing_and_underscore`
+
 </details>
 
 **Quiz:** Now `_` is used with an existing binding. What is the output?
@@ -573,6 +628,8 @@ fn main() {
 
 Right. `y` is a place expression, and the `_` pattern does not bind it, so nothing is moved. `let _ = y;` is a no-op, and `y` drops at the end of `main`.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s03_underscore_place`
+
 </details>
 
 ### Ending a life early, or never
@@ -585,6 +642,8 @@ fn main() {
     n.drop();
 }
 ```
+
+▶ Must fail with E0040: [snippets/s03_explicit_drop_call.rs](snippets/s03_explicit_drop_call.rs)
 
 ```text
 error[E0040]: explicit use of destructor method
@@ -601,6 +660,8 @@ The compiler suggests `drop(n)`. `std::mem::drop` is an ordinary function with a
     println!("end of block");
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s03_drop_and_forget`
 
 ```text
 drop dropped early
@@ -627,6 +688,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s03_manually_drop`
+
 ```text
 inner: manual
 drop manual
@@ -635,6 +698,8 @@ drop into_inner
 ```
 
 Finally, a type cannot be both `Copy` and `Drop`: `` error[E0184]: the trait `Copy` cannot be implemented for this type; the type has a destructor ``. Copies are bitwise and implicit, so there would be no single owner to run the destructor.
+
+▶ Must fail with E0184: [snippets/s03_copy_and_drop.rs](snippets/s03_copy_and_drop.rs)
 
 ### Pitfalls
 
@@ -668,6 +733,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s04_rc_counts`
+
 ```text
 after new: 1
 after clone: 2
@@ -685,6 +752,8 @@ Since several owners can see the value, `Rc` only implements `Deref`, never `Der
 let v = Rc::new(vec![1, 2, 3]);
 v.push(4);
 ```
+
+▶ Must fail with E0596: [snippets/s04_rc_no_deref_mut.rs](snippets/s04_rc_no_deref_mut.rs)
 
 ```text
 error[E0596]: cannot borrow data in an `Rc` as mutable
@@ -714,6 +783,8 @@ println!("{} {}", Rc::strong_count(&a), Rc::weak_count(&a));
 **B.** `2 1`
 
 Right. `_c` was dropped at the end of its block, leaving `a` and `b` as strong owners. `Rc::downgrade` adds one weak reference without touching the strong count.
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s04_strong_and_weak_counts`
 
 </details>
 
@@ -746,6 +817,8 @@ fn main() {
     println!("end of main: no drop lines above means both nodes leaked");
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s04_rc_cycle_leaks`
 
 **Quiz:** Which lines does this program print?
 
@@ -782,6 +855,8 @@ fn main() {
     println!("Weak::new upgrade: {:?}", empty.upgrade());
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s04_weak_upgrade`
 
 ```text
 strong 1 weak 1
@@ -828,6 +903,8 @@ fn main() {
     println!("{}", leaf.value);
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s04_tree_with_weak_parent`
 
 ```text
 leaf parent = Some(5)
@@ -878,6 +955,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s04_try_unwrap_make_mut`
+
 ```text
 unwrapped: only
 into_inner: Some(7)
@@ -893,6 +972,8 @@ z = 2, z2 = 2
 - `Rc::get_mut(&mut rc)` never clones: it returns `Some(&mut T)` only when there are no other `Rc` or `Weak` pointers.
 
 `Rc` updates its counts with plain, non-atomic arithmetic, so it is neither `Send` nor `Sync`. Moving one into `thread::spawn` fails with `` error[E0277]: `Rc<i32>` cannot be sent between threads safely ``. `Arc<T>` is the atomic counterpart with the same API; it is covered in the [concurrency deep dive](../06-concurrency/README.md).
+
+▶ Must fail with E0277: [snippets/s04_rc_not_send.rs](snippets/s04_rc_not_send.rs)
 
 ### Pitfalls
 
@@ -958,6 +1039,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s05_cell_api`
+
 ```text
 old 6, now 10
 taken "ferris", left ""
@@ -981,6 +1064,8 @@ Calling `get` on a `Cell<String>` does not compile:
 error[E0599]: the method `get` exists for struct `Cell<String>`, but its trait bounds were not satisfied
 ```
 
+▶ Must fail with E0599: [snippets/s05_cell_get_needs_copy.rs](snippets/s05_cell_get_needs_copy.rs)
+
 ### Why Cell never hands out a reference
 
 Suppose `Cell<Option<String>>` had a method returning `&Option<String>`. You could hold that reference to the inner `String`, call `set(None)` through another `&Cell`, and the `String` would be freed while you still point into it. By allowing only whole values in and out, `Cell` guarantees that no reference into its contents exists while it mutates. Every operation is a plain load or store with no runtime checks. The other half of the argument is threading: two threads calling `set` at once would be a data race, so `Cell<T>` is not `Sync`:
@@ -988,6 +1073,8 @@ Suppose `Cell<Option<String>>` had a method returning `&Option<String>`. You cou
 ```text
 error[E0277]: `Cell<i32>` cannot be shared between threads safely
 ```
+
+▶ Must fail with E0277: [snippets/s05_cell_not_sync.rs](snippets/s05_cell_not_sync.rs)
 
 It is still `Send` when `T` is, so moving a `Cell` into another thread is fine. Sharing one across threads needs an atomic or a lock.
 
@@ -1019,6 +1106,8 @@ fn main() {
 **C.** `2`, and the second line prints `1`.
 
 Right. Two shared borrows of `x` are allowed, and both parameters point at the same cell, so `b.set(2)` overwrites what `a` sees. With plain `&mut i32` parameters the compiler could assume `a` and `b` never alias; with `&Cell` it must not.
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s05_cell_aliasing`
 
 </details>
 
@@ -1058,7 +1147,11 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s05_my_cell`
+
 One visible side effect: `UnsafeCell` hides its contents' niche from layout optimization. On a 64-bit target, `size_of::<Option<bool>>()` is 1 but `size_of::<Option<Cell<bool>>>()` is 2. The [unsafe deep dive](../09-unsafe-ffi/README.md) goes further.
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s05_cell_layout`
 
 ### Pitfalls
 
@@ -1087,8 +1180,10 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_borrow_mut_twice_panics`
+
 ```text
-thread 'main' (8156) panicked at f01_refcell_panic_mut_mut.rs:5:16:
+thread 'main' (14074) panicked at course/02-advanced/05-smart-pointers/examples/s06_borrow_mut_twice_panics.rs:9:16:
 RefCell already borrowed
 ```
 
@@ -1097,6 +1192,8 @@ let c = RefCell::new(vec![1]);
 let _a = c.borrow_mut();
 let _b = c.borrow(); // panics
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_borrow_after_borrow_mut_panics`
 
 ```text
 RefCell already mutably borrowed
@@ -1126,6 +1223,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_try_borrow`
+
 ```text
 try_borrow failed: RefCell already mutably borrowed / BorrowError
 try_borrow_mut failed: RefCell already borrowed / BorrowMutError
@@ -1145,6 +1244,8 @@ let n = c.borrow().len();
 c.borrow_mut().push(n as i32);
 println!("{:?}", c.borrow());
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_temporary_guard_ok`
 
 That works because the `Ref` created by `c.borrow()` dies at the semicolon of the `let`.
 
@@ -1170,6 +1271,8 @@ if let Some(last) = c.borrow().last() {
 
 Right. The borrow checker sees two calls on `&c`, which is fine at compile time. At run time, temporaries in an `if let` scrutinee live until the end of the `then` block (and `last` borrows from this one anyway). So `borrow_mut` finds an active shared borrow and panics. Copy the value out in a separate `let` first.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s06_if_let_guard_panics`
+
 </details>
 
 ```rust
@@ -1180,6 +1283,8 @@ if let Some(last) = last {
 }
 println!("{:?}", c.borrow());
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_copy_out_first`
 
 Edition 2024 shortened two of these lifetimes. The scrutinee temporaries of `if let` are now dropped before the `else` block, and temporaries in a block's tail expression are dropped before the block's locals.
 
@@ -1205,6 +1310,8 @@ println!("{:?}", c.borrow());
 
 Right. In edition 2024 the `Ref` from the scrutinee is dropped before the `else` block starts, so `borrow_mut` succeeds. The same program compiled with `--edition 2021` panics with `RefCell already borrowed`.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s06_if_let_else_2024`
+
 </details>
 
 `match` did not change: the scrutinee's temporaries live until the end of the whole `match`, so this still panics in edition 2024:
@@ -1217,6 +1324,8 @@ match c.borrow().len() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_match_guard_panics`
+
 The tail expression change lets this function compile in edition 2024. In edition 2021 it is `` error[E0597]: `c` does not live long enough ``, because the `Ref` temporary outlived `c`:
 
 ```rust
@@ -1225,6 +1334,8 @@ fn len() -> usize {
     c.borrow().len()
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_tail_expression_2024`
 
 ### The re-entrancy bug
 
@@ -1258,10 +1369,12 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_reentrancy_bug`
+
 ```text
 got hello
 
-thread 'main' (16380) panicked at f11_reentrancy_bug.rs:8:24:
+thread 'main' (14570) panicked at course/02-advanced/05-smart-pointers/examples/s06_reentrancy_bug.rs:13:24:
 RefCell already borrowed
 ```
 
@@ -1301,6 +1414,8 @@ fn main() {
     println!("listeners: {}", bus.listeners.borrow().len());
 }
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_reentrancy_fixed`
 
 ```text
 got one
@@ -1349,6 +1464,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_ref_map`
+
 ```text
 first port: None
 api Some(8080)
@@ -1386,6 +1503,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s06_rc_refcell_shared`
+
 ```text
 alice and bob see Account { balance: 75 }
 owners: 3
@@ -1415,7 +1534,7 @@ A very common kind of interior mutability is "compute once, then read forever". 
 `OnceCell` hands out `&T` after initialization. That is sound because the value is written exactly once and never changed again, so no reference can be invalidated.
 
 ```rust
-use std::cell::{Cell, LazyCell, OnceCell};
+use std::cell::{Cell, OnceCell};
 
 struct Report {
     raw: Vec<u32>,
@@ -1442,7 +1561,10 @@ fn main() {
     println!("set 1: {:?}", cell.set("first"));
     println!("set 2: {:?}", cell.set("second"));
     println!("get after: {:?}", cell.get());
+}
 ```
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s07_once_cell`
 
 ```text
 6 6 6
@@ -1478,6 +1600,8 @@ println!("value {}", *lazy);
 
 Right. `LazyCell::new` only stores the closure. The first `*lazy` (a `Deref`) runs it and caches the result, and later derefs return the cached value.
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s07_lazy_cell_order`
+
 </details>
 
 For globals, use the `sync` versions. This is the modern replacement for `lazy_static!`:
@@ -1506,6 +1630,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s07_lazy_lock_statics`
+
 ```text
 main started
 building UNITS
@@ -1517,12 +1643,16 @@ set later: Err("too late")
 
 Putting a `LazyCell` in a `static` fails, because statics must be `Sync`. The error points at the `UnsafeCell` inside and ends with `` note: shared static variables must have a type that implements `Sync` ``.
 
+▶ Must fail with E0277: [snippets/s07_lazy_cell_in_static.rs](snippets/s07_lazy_cell_in_static.rs)
+
 ### Pitfalls
 
 - If a `LazyCell` initializer panics, the cell is poisoned: every later access panics with `LazyCell instance has previously been poisoned`. `LazyLock` behaves the same way.
 - `LazyCell<T, F>` carries the closure type, with `F` defaulting to `fn() -> T`. A field typed `LazyCell<u32>` therefore accepts only non-capturing closures (a capturing one is `error[E0308]: mismatched types`). For a capturing initializer, add a type parameter for `F` or use `OnceCell<T>` with the initializer at the call site.
 - A `LazyLock` initializer runs while other threads that touch the static wait for it. Keep it short and never let it access the same static.
 - Mapping from the crates: `lazy_static!` and `once_cell::sync::Lazy` become `LazyLock`, `once_cell::sync::OnceCell` becomes `OnceLock`, and `once_cell::unsync` maps to `std::cell`.
+
+▶ The `LazyCell<u32>` field pitfall must fail with E0308: [snippets/s07_lazy_cell_field_capturing.rs](snippets/s07_lazy_cell_field_capturing.rs)
 
 <a id="s8"></a>
 
@@ -1577,6 +1707,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s08_cow_escape`
+
 ```text
 plain text borrowed=true
 a &lt; b borrowed=false
@@ -1629,6 +1761,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s08_cow_struct_field`
+
 ### Which pointer for which job
 
 | You need | Use | Cost and failure mode |
@@ -1649,15 +1783,17 @@ fn main() {
 - `Cow<'_, [T]>` requires `T: Clone`: for an element type `NotClone` that lacks `Clone`, rustc reports `` error[E0277]: the trait bound `[NotClone]: ToOwned` is not satisfied ``.
 - Do not reach for `Cow` by default. When nearly every call allocates anyway, returning `String` is simpler.
 
+▶ The `Cow<'_, [NotClone]>` pitfall must fail with E0277: [snippets/s08_cow_needs_clone.rs](snippets/s08_cow_needs_clone.rs)
+
 <a id="s9"></a>
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution.
+Ordered from warm-up to harder. Work in [`src/exercises.rs`](src/exercises.rs), where each function and method is a `todo!()`, and check your work with `cargo test -p advanced-05-smart-pointers`. The reference solution is [`src/solutions.rs`](src/solutions.rs) (`cargo test -p advanced-05-smart-pointers --features solutions`), and the solution blocks below show the same code; the `main` functions of the original solutions are now tests in [`tests/exercises.rs`](tests/exercises.rs).
 
 ### 1. Predict the drop log [Level 1]
 
-Write a `Guard<'a>` with a `name: &'static str` and a `log: &'a RefCell<Vec<&'static str>>`, whose `Drop` pushes its name into the log. Then predict, and assert, the log after this block: `let _a = Guard::new("a", &log); let _ = Guard::new("b", &log); let _c = Guard::new("c", &log); log.borrow_mut().push("end of block");`
+Write a `Guard<'a>` with a `name: &'static str` and a `log: &'a RefCell<Vec<&'static str>>`, whose `Drop` pushes its name into the log. Then predict the log after this block, and return your prediction from `predicted_log()`: `let _a = Guard::new("a", &log); let _ = Guard::new("b", &log); let _c = Guard::new("c", &log); log.borrow_mut().push("end of block");`
 
 <details>
 <summary>Hint</summary>
@@ -1672,13 +1808,13 @@ Two rules from section 3: `let _ =` with a fresh value drops it at the semicolon
 ```rust
 use std::cell::RefCell;
 
-struct Guard<'a> {
+pub struct Guard<'a> {
     name: &'static str,
     log: &'a RefCell<Vec<&'static str>>,
 }
 
 impl<'a> Guard<'a> {
-    fn new(name: &'static str, log: &'a RefCell<Vec<&'static str>>) -> Self {
+    pub fn new(name: &'static str, log: &'a RefCell<Vec<&'static str>>) -> Self {
         Guard { name, log }
     }
 }
@@ -1689,18 +1825,15 @@ impl Drop for Guard<'_> {
     }
 }
 
-fn main() {
-    let log = RefCell::new(Vec::new());
-    {
-        let _a = Guard::new("a", &log);
-        let _ = Guard::new("b", &log);
-        let _c = Guard::new("c", &log);
-        log.borrow_mut().push("end of block");
-    }
-    println!("{:?}", log.borrow());
-    assert_eq!(*log.borrow(), ["b", "end of block", "c", "a"]);
+/// The prediction for the block in the README:
+/// `b` is bound to `_`, so it drops at its own statement; the marker goes in next;
+/// then the named locals drop in reverse declaration order, `c` before `a`.
+pub fn predicted_log() -> Vec<&'static str> {
+    vec!["b", "end of block", "c", "a"]
 }
 ```
+
+▶ Checked by `cargo test -p advanced-05-smart-pointers --features solutions`: this is module `ex1_drop_log` in [src/solutions.rs](src/solutions.rs).
 
 `b` is bound to `_`, so it drops at its own statement. The marker goes in next, and then the named locals drop in reverse declaration order: `c` before `a`.
 
@@ -1708,7 +1841,7 @@ fn main() {
 
 ### 2. A Box-based stack with an iterator [Level 2]
 
-Build `Stack<T>` as a singly linked list of `Option<Box<Node<T>>>` with `push`, `pop`, `peek` and `iter` (yielding `&T`). Make sure dropping a stack of a million elements does not overflow the stack.
+Build `Stack<T>` as a singly linked list of `Option<Box<Node<T>>>` with `push`, `pop`, `peek`, `len`, `is_empty` and `iter` (yielding `&T` from the top down). Make sure dropping a stack of a million elements does not overflow the stack.
 
 <details>
 <summary>Hint</summary>
@@ -1731,15 +1864,23 @@ pub struct Stack<T> {
     len: usize,
 }
 
+impl<T> Default for Stack<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> Stack<T> {
     pub fn new() -> Self {
         Stack { head: None, len: 0 }
     }
+
     pub fn push(&mut self, value: T) {
         let old = self.head.take();
         self.head = Some(Box::new(Node { value, next: old }));
         self.len += 1;
     }
+
     pub fn pop(&mut self) -> Option<T> {
         self.head.take().map(|boxed| {
             let node = *boxed; // move the Node out of its Box
@@ -1748,11 +1889,24 @@ impl<T> Stack<T> {
             node.value
         })
     }
+
     pub fn peek(&self) -> Option<&T> {
         self.head.as_deref().map(|n| &n.value)
     }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.head.is_none()
+    }
+
+    /// Iterates from the top of the stack to the bottom.
     pub fn iter(&self) -> Iter<'_, T> {
-        Iter { next: self.head.as_deref() }
+        Iter {
+            next: self.head.as_deref(),
+        }
     }
 }
 
@@ -1762,6 +1916,7 @@ pub struct Iter<'a, T> {
 
 impl<'a, T> Iterator for Iter<'a, T> {
     type Item = &'a T;
+
     fn next(&mut self) -> Option<&'a T> {
         self.next.map(|node| {
             self.next = node.next.as_deref();
@@ -1780,35 +1935,17 @@ impl<T> Drop for Stack<T> {
         }
     }
 }
-
-fn main() {
-    let mut s = Stack::new();
-    assert_eq!(s.pop(), None);
-    s.push(1);
-    s.push(2);
-    s.push(3);
-    assert_eq!(s.peek(), Some(&3));
-    assert_eq!(s.iter().copied().collect::<Vec<_>>(), [3, 2, 1]);
-    assert_eq!(s.pop(), Some(3));
-    assert_eq!(s.pop(), Some(2));
-    assert_eq!(s.len, 1);
-
-    let mut big = Stack::new();
-    for i in 0..1_000_000 {
-        big.push(i);
-    }
-    drop(big); // no stack overflow thanks to the iterative Drop
-    println!("ok");
-}
 ```
 
-`pop` uses `Box`'s move-out power to take the whole node apart. The custom `Drop` matters: the compiler-generated drop recurses once per node, and in an unoptimized build dropping a million-node list that way overflowed the main thread's stack in our test.
+▶ Checked by `cargo test -p advanced-05-smart-pointers --features solutions`: this is module `ex2_stack` in [src/solutions.rs](src/solutions.rs).
+
+`pop` uses `Box`'s move-out power to take the whole node apart. The custom `Drop` matters: the compiler-generated drop recurses once per node, and in an unoptimized build (rustc 1.97, x86_64 Linux) dropping a million-node list that way overflows the main thread's stack.
 
 </details>
 
 ### 3. A tree that can walk to its root [Level 3]
 
-Model a tree whose nodes are `Rc<RefCell<Node>>`, with `children: Vec<Rc<RefCell<Node>>>` and `parent: Weak<RefCell<Node>>`. Write `add_child` and `path_to_root`, which returns the names from a node up to the root. Then show that dropping the root's last strong handle really frees it.
+Model a tree whose nodes are `Rc<RefCell<Node>>`, with `children: Vec<Rc<RefCell<Node>>>` and `parent: Weak<RefCell<Node>>`. Write `new_node`, `add_child` and `path_to_root`, which returns the names from a node up to the root. Then show that dropping the root's last strong handle really frees it (the test `dropping_the_root_frees_it` checks this).
 
 <details>
 <summary>Hint</summary>
@@ -1824,22 +1961,27 @@ Set the child's `parent` with `Rc::downgrade(parent)` before pushing it into the
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-struct Node {
-    name: String,
-    parent: Weak<RefCell<Node>>,
-    children: Vec<Rc<RefCell<Node>>>,
+pub struct Node {
+    pub name: String,
+    pub parent: Weak<RefCell<Node>>,
+    pub children: Vec<Rc<RefCell<Node>>>,
 }
 
-fn new_node(name: &str) -> Rc<RefCell<Node>> {
-    Rc::new(RefCell::new(Node { name: name.to_string(), parent: Weak::new(), children: vec![] }))
+pub fn new_node(name: &str) -> Rc<RefCell<Node>> {
+    Rc::new(RefCell::new(Node {
+        name: name.to_string(),
+        parent: Weak::new(),
+        children: vec![],
+    }))
 }
 
-fn add_child(parent: &Rc<RefCell<Node>>, child: Rc<RefCell<Node>>) {
+pub fn add_child(parent: &Rc<RefCell<Node>>, child: Rc<RefCell<Node>>) {
     child.borrow_mut().parent = Rc::downgrade(parent);
     parent.borrow_mut().children.push(child);
 }
 
-fn path_to_root(node: &Rc<RefCell<Node>>) -> Vec<String> {
+/// The names from `node` up to the root, `node` first.
+pub fn path_to_root(node: &Rc<RefCell<Node>>) -> Vec<String> {
     let mut path = vec![node.borrow().name.clone()];
     let mut cur = node.borrow().parent.upgrade();
     while let Some(n) = cur {
@@ -1848,25 +1990,9 @@ fn path_to_root(node: &Rc<RefCell<Node>>) -> Vec<String> {
     }
     path
 }
-
-fn main() {
-    let root = new_node("root");
-    let src = new_node("src");
-    let main_rs = new_node("main.rs");
-    add_child(&root, Rc::clone(&src));
-    add_child(&src, Rc::clone(&main_rs));
-
-    assert_eq!(path_to_root(&main_rs), ["main.rs", "src", "root"]);
-    assert_eq!(Rc::strong_count(&root), 1); // children hold only Weak refs upward
-    assert_eq!(Rc::weak_count(&root), 1);
-
-    let weak_root = Rc::downgrade(&root);
-    drop(root);
-    assert!(weak_root.upgrade().is_none()); // no cycle, so the root really was freed
-    assert_eq!(path_to_root(&main_rs), ["main.rs", "src"]); // src still alive via our handle
-    println!("ok");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-05-smart-pointers --features solutions`: this is module `ex3_tree` in [src/solutions.rs](src/solutions.rs).
 
 Strong edges point only downward, so the root's strong count is exactly the handles you hold. Once you drop the root, its `Weak` upgrades to `None`, which proves there was no cycle keeping it alive.
 
@@ -1874,7 +2000,7 @@ Strong edges point only downward, so the root's strong count is exactly the hand
 
 ### 4. Memoization behind &self [Level 4]
 
-Write a `Fib` with `get(&self, n: u64) -> u64` that caches results in a `RefCell<HashMap<u64, u64>>` and counts actual computations in a `Cell<u32>`. Each `n` must be computed at most once. Watch out: the obvious one-liner `*self.cache.borrow_mut().entry(n).or_insert_with(|| self.get(n - 1) + self.get(n - 2))` compiles, then panics with `RefCell already borrowed`.
+Write a `Fib` with `get(&self, n: u64) -> u64` that caches results in a `RefCell<HashMap<u64, u64>>` and counts actual computations in a `Cell<u32>`, exposed by `computed()`. Each `n` must be computed at most once. Watch out: the obvious one-liner `*self.cache.borrow_mut().entry(n).or_insert_with(|| self.get(n - 1) + self.get(n - 2))` compiles, then panics with `RefCell already borrowed`.
 
 <details>
 <summary>Hint</summary>
@@ -1890,21 +2016,35 @@ The `RefMut` from `borrow_mut()` is alive while `or_insert_with` runs your closu
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-struct Fib {
+pub struct Fib {
     cache: RefCell<HashMap<u64, u64>>,
     computed: Cell<u32>,
 }
 
+impl Default for Fib {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Fib {
-    fn new() -> Self {
-        Fib { cache: RefCell::new(HashMap::new()), computed: Cell::new(0) }
+    pub fn new() -> Self {
+        Fib {
+            cache: RefCell::new(HashMap::new()),
+            computed: Cell::new(0),
+        }
     }
 
-    fn get(&self, n: u64) -> u64 {
+    /// How many values have actually been computed (cache misses for `n >= 2`).
+    pub fn computed(&self) -> u32 {
+        self.computed.get()
+    }
+
+    pub fn get(&self, n: u64) -> u64 {
         if n < 2 {
             return n;
         }
-        // Short shared borrow: the Ref is dropped at the end of this statement.
+        // Short shared borrow: the Ref is dropped at the end of the `if let`.
         if let Some(&v) = self.cache.borrow().get(&n) {
             return v;
         }
@@ -1915,18 +2055,9 @@ impl Fib {
         v
     }
 }
-
-fn main() {
-    let f = Fib::new();
-    assert_eq!(f.get(10), 55);
-    assert_eq!(f.get(90), 2880067194370816120);
-    let after_first = f.computed.get();
-    assert_eq!(after_first, 89); // n = 2..=90, each computed exactly once
-    assert_eq!(f.get(90), 2880067194370816120);
-    assert_eq!(f.computed.get(), after_first); // pure cache hit
-    println!("ok {after_first}");
-}
 ```
+
+▶ Checked by `cargo test -p advanced-05-smart-pointers --features solutions`: this is module `ex4_memo` in [src/solutions.rs](src/solutions.rs).
 
 No guard is held across a recursive call, so the runtime borrow flag never sees a conflict. The `if let` keeps its `Ref` only for its body, which just returns. Values 2 through 90 are each computed once (89 computations), and the second `get(90)` is a pure cache hit.
 
@@ -1954,6 +2085,8 @@ No guard is held across a recursive call, so the runtime borrow flag never sees 
 | `OnceCell<i32>` | 8, like `Option<i32>` | run time (`set` returns `Err`) |
 | `Cow<'_, str>` | 24, same as `String` | compile time |
 
+▶ Run: `cargo run -p advanced-05-smart-pointers --example s10_sizes`
+
 **Quiz:** Final check. What does this print?
 
 ```rust
@@ -1973,6 +2106,8 @@ println!("{} {:?}", Rc::strong_count(&shared), shared.borrow());
 **A.** `2 [1, 2]`
 
 Right. `borrow_mut` takes `&self`, so it works through the `Rc`'s shared `Deref`; no `DerefMut` on `Rc` is needed. `shared` and `a` are two strong owners of the same allocation, and the `RefMut` temporary is dropped at the end of its statement, so the later `borrow()` succeeds.
+
+▶ Run: `cargo run -p advanced-05-smart-pointers --example quiz_s10_rc_refcell`
 
 </details>
 

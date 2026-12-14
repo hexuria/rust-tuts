@@ -2,7 +2,14 @@
 
 # Async Rust, from poll to production
 
-What a future really is, how the compiler turns `async fn` into a state machine, and how wakers, executors and `Pin` fit together, followed by the tokio problems you actually hit: cancellation, `Send` errors and blocking. Std-only snippets were compiled with rustc 1.97 on the 2024 edition; runtime snippets were built against tokio 1.54.2 and futures 0.3.34. Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024) (it ships tokio and futures, possibly at other versions).
+What a future really is, how the compiler turns `async fn` into a state machine, and how wakers, executors and `Pin` fit together, followed by the tokio problems you actually hit: cancellation, `Send` errors and blocking. Every code block below is backed by a program in this crate that is checked with rustc 1.97 on the 2024 edition; the runtime examples use tokio 1.54.2. You can also paste them into the [Rust Playground](https://play.rust-lang.org/?edition=2024), which ships tokio (possibly at another version).
+
+## How to use this lesson
+
+- `examples/`: every runnable block, named by section (`s03_block_on_executor.rs`, `quiz_s01_lazy_greet.rs`, ...). Run one with `cargo run -p advanced-07-async --example <name>`. Examples with deterministic output carry an `// expect-stdout:` header; timing-dependent ones check themselves with asserts.
+- `snippets/`: blocks that must fail to compile (or must warn), each with the error it must produce in its first line. Snippets are compiled by plain `rustc` without dependencies, so the `tokio::spawn` error demos in sections 6 and 7 replace `tokio::spawn` with a local `spawn` function that has exactly its bounds. The compiler error is the same one tokio gives.
+- Exercises (section 9): write your code in `src/exercises.rs` and run `cargo test -p advanced-07-async`. Reference solutions are in `src/solutions.rs` (`cargo test -p advanced-07-async --features solutions`).
+- `cargo xtask check course/02-advanced/07-async` builds everything, runs every example, compiles every snippet and runs the tests against the solutions.
 
 **Sections:** [1 · The Future trait](#s1) · [2 · State machines](#s2) · [3 · Wakers and executors](#s3) · [4 · Pin and Unpin](#s4) · [5 · join, spawn, select](#s5) · [6 · Send and 'static](#s6) · [7 · Traits and closures](#s7) · [8 · Blocking](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
@@ -26,6 +33,8 @@ pub trait MyFuture {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> MyPoll<Self::Output>;
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s01_future_trait_mirror` (adds a tiny always-ready implementation)
 
 Three details carry the whole design:
 
@@ -52,6 +61,8 @@ fn run_ready<F: Future>(fut: F) -> F::Output {
     }
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s01_run_ready`
 
 **Quiz:** With `run_ready` from above, what does this print?
 
@@ -80,6 +91,8 @@ fn main() {
 
 Right. `greet()` only builds the state machine. The first `poll`, inside `run_ready`, runs the body up to completion (there is no `.await` to stop at), so `in greet` appears after `before`.
 
+▶ Run: `cargo run -p advanced-07-async --example quiz_s01_lazy_greet`
+
 </details>
 
 ### .await is a poll loop that yields
@@ -92,6 +105,8 @@ Because an un-awaited future does nothing, the trait is marked `#[must_use]`. Fo
 warning: unused implementer of `Future` that must be used
   = note: futures do nothing unless you `.await` or poll them
 ```
+
+▶ Compiles with this warning: [snippets/s01_forgot_await_warns.rs](snippets/s01_forgot_await_warns.rs)
 
 **Quiz:** This compiles with the warning above. What does running it print?
 
@@ -119,6 +134,8 @@ fn main() {
 **A.** Only `caller done`
 
 Right. `greet()` builds a future that is dropped at the end of the statement without ever being polled, so its body never runs. This is the classic "my log line never appears" bug.
+
+▶ Run: `cargo run -p advanced-07-async --example quiz_s01_forgot_await`
 
 </details>
 
@@ -218,6 +235,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s02_state_machine_by_hand`
+
 Both versions return `(6, 3)`: the value 6 after three polls. Notice that `x` lives only in the `AwaitingY` variant, because it is the only local still needed after the second `.await`. The real generated type is a coroutine, not an enum you can name, but the layout idea is the same. One important difference: the generated type is never `Unpin`, because a state may hold references into itself (section 4).
 
 ### Size follows what is alive across .await
@@ -263,6 +282,8 @@ not_held: 3
 tick:     1
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s02_future_sizes`
+
 The same numbers come out with and without `-O`. `held` is roughly the buffer plus a couple of bytes for the inner future and the state tag; scoping the buffer so it dies before the `.await` brings the future back down to 3 bytes. Futures nest by value, so a big local deep inside a call chain inflates every future above it. When a future is large and you cannot restructure it, `Box::pin(big_future).await` moves it to the heap so the parent only stores a pointer.
 
 **Quiz:** This async fn has no `.await` at all. What does `size_of_val(&arg_only([0; 1024]))` print?
@@ -283,6 +304,8 @@ async fn arg_only(buf: [u8; 1024]) -> u8 {
 **C.** `1025`
 
 Right. Arguments are moved into the future when you call the function, before the first poll, so the "unresumed" state must store the whole array. Large arguments make large futures even without any `.await`.
+
+▶ Run: `cargo run -p advanced-07-async --example quiz_s02_arg_only_size`
 
 </details>
 
@@ -312,6 +335,8 @@ async fn fib(n: u32) -> u64 {
 
 Right. The compiler adds: "a recursive `async fn` call must introduce indirection such as `Box::pin` to avoid an infinitely sized future". Boxing the recursive call puts the inner future behind a pointer of known size.
 
+▶ Must fail with E0733: [snippets/quiz_s02_async_recursion.rs](snippets/quiz_s02_async_recursion.rs)
+
 </details>
 
 The fix is to box the recursive call, which works directly inside the `async fn`; the older style returns a boxed trait object:
@@ -336,6 +361,8 @@ fn fib_boxed(n: u32) -> Pin<Box<dyn Future<Output = u64>>> {
 }
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s02_boxed_recursion` (computes `fib(20)` both ways)
+
 ### async blocks and move
 
 An `async { ... }` block is an anonymous future, like a closure is an anonymous function. And like a closure, it captures by reference unless told otherwise. Returning a borrowing block from a function fails:
@@ -353,6 +380,8 @@ fn make() -> impl Future<Output = usize> {
 error[E0373]: async block may outlive the current function, but it borrows `name`, which is owned by the current function
 help: to force the async block to take ownership of `name` (and any other referenced variables), use the `move` keyword
 ```
+
+▶ Must fail with E0373: [snippets/s02_async_block_borrows_local.rs](snippets/s02_async_block_borrows_local.rs)
 
 `async move { name.len() }` fixes it. The same rule shows up with `tokio::spawn` in section 6.
 
@@ -441,9 +470,11 @@ fn main() {
     });
     let ms = start.elapsed().as_millis();
     assert_eq!(out, "done");
-    assert!(ms >= 200 && ms < 400, "{ms}");
+    assert!((200..1000).contains(&ms), "{ms}"); // about 200 ms, with slack for slow machines
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s03_block_on_executor`
 
 Running it prints nothing but finishes in about 200 ms. The main thread spends that time parked, not spinning. Things worth noticing:
 
@@ -473,6 +504,8 @@ impl Future for Countdown {
 }
 ```
 
+The complete program (with `block_on`, the `POLLS` static and a `main`) is linked from the answer below.
+
 **Quiz:** With the `block_on` above, how many times is `poll` called by `block_on(Countdown(3))`?
 
 - **A.** 4
@@ -485,6 +518,8 @@ impl Future for Countdown {
 **A.** 4
 
 Right. Polls at 3, 2 and 1 return `Pending` (each after unparking the thread, so the following `park` returns immediately), and the fourth poll sees 0 and returns `Ready("liftoff")`.
+
+▶ Run: `cargo run -p advanced-07-async --example s03_countdown_wake_by_ref` (prints `liftoff after 4 polls`)
 
 </details>
 
@@ -499,7 +534,9 @@ Right. Polls at 3, 2 and 1 return `Pending` (each after unparking the thread, so
 
 **C.** Parks forever: no progress, no CPU use, no error
 
-Right. Nothing ever calls `unpark`, so `thread::park` never returns (barring a rare spurious wakeup, after which it polls, gets `Pending` and parks again). The checked program demonstrates this with a bounded `park_timeout` instead of hanging. In tokio the same bug shows up as a task that silently never completes.
+Right. Nothing ever calls `unpark`, so `thread::park` never returns (barring a rare spurious wakeup, after which it polls, gets `Pending` and parks again). In tokio the same bug shows up as a task that silently never completes. The example below shows it with a bounded `park_timeout` instead of hanging.
+
+▶ Run: `cargo run -p advanced-07-async --example quiz_s03_missing_wake`
 
 </details>
 
@@ -523,6 +560,8 @@ async fn self_ref() -> i32 {
     *r
 }
 ```
+
+`YieldOnce(false)` is a leaf future like `Step` above: `Pending` on its first poll, `Ready(())` on the second. The full program is linked from the last quiz of this section.
 
 If that future were moved after the first poll (say, by `mem::swap` or by returning it from a function), `r` would still point at the old address. `Pin<P>` is the type-level promise that prevents this: once a value is behind `Pin<&mut T>` or `Pin<Box<T>>`, safe code can no longer get a `&mut T` to it, so it can never be moved again until it is dropped. That is why `poll` takes `self: Pin<&mut Self>`: the executor promises not to move the future between polls.
 
@@ -555,6 +594,8 @@ fn main() {
 **B.** No: `` error[E0277]: `{async fn body of work()}` cannot be unpinned ``
 
 Right. `Pin::new` requires `T: Unpin`, and async fn futures are `!Unpin` regardless of their body. The error even suggests the fix: "consider using the `pin!` macro".
+
+▶ Must fail with E0277: [snippets/quiz_s04_pin_new_async_fn.rs](snippets/quiz_s04_pin_new_async_fn.rs)
 
 </details>
 
@@ -599,7 +640,9 @@ fn main() {
 }
 ```
 
-Calling `p.get_mut()` on that last value is rejected with `` error[E0277]: `PhantomPinned` cannot be unpinned ``. `Pin::as_mut` reborrows a `Pin<&mut T>` so you can poll the same pinned future repeatedly without consuming the pin.
+▶ Run: `cargo run -p advanced-07-async --example s04_three_ways_to_pin`
+
+Calling `p.get_mut()` on that last value is rejected with `` error[E0277]: `PhantomPinned` cannot be unpinned `` ([snippets/s04_get_mut_phantom_pinned.rs](snippets/s04_get_mut_phantom_pinned.rs)). `Pin::as_mut` reborrows a `Pin<&mut T>` so you can poll the same pinned future repeatedly without consuming the pin.
 
 **Quiz:** A `Box::pin(self_ref())` future is polled once (it returns `Pending` and now holds the self-reference), then the box is moved into a `Vec` and polled again. What happens?
 
@@ -613,6 +656,8 @@ Calling `p.get_mut()` on that last value is rejected with `` error[E0277]: `Phan
 **A.** It compiles and the second poll returns `Ready(2)`
 
 Right. Moving a `Pin<Box<F>>` moves only the pointer. The future stays at its heap address, so the reference into its own state remains valid. This is why `Box::pin` is the go-to when a pinned future has to be stored in a struct or collection.
+
+▶ Run: `cargo run -p advanced-07-async --example s04_self_ref_box_pin` (prints `Pending`, then `Ready(2)`)
 
 </details>
 
@@ -655,11 +700,13 @@ async fn main() {
     let conc = t.elapsed().as_millis();
     println!("tokio::join!: {:?} in ~{conc} ms", (a, b, c));
 
-    // futures::join! does the same thing, runtime-agnostic.
-    let (a, b) = futures::join!(fetch(1, 100), fetch(2, 100));
-    println!("futures::join!: {:?}", (a, b));
+    assert!(seq >= 300 && conc >= 100 && conc < seq, "{seq} {conc}");
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s05_sequential_vs_join`
+
+`futures::join!` from the `futures` crate does the same as `tokio::join!` without tying the code to tokio.
 
 **Quiz:** Roughly what are `seq` and `conc`?
 
@@ -672,7 +719,7 @@ async fn main() {
 
 **C.** About 300 ms and about 100 ms
 
-Right. The checked run printed about 305 ms for the sequential version and about 101 ms for `join!` (and for `futures::join!`). `join!` polls each future in turn; all three timers are registered on the first pass, so they run down together.
+Right. The checked run printed about 303 ms for the sequential version and about 101 ms for `join!`. `join!` polls each future in turn; all three timers are registered on the first pass, so they run down together.
 
 </details>
 
@@ -710,6 +757,8 @@ async fn main() {
 **A.** `detached task finished`, then `main done`
 
 Right. The task belongs to the runtime, not to the handle. It finishes its 50 ms sleep while `main` is still in its 150 ms sleep. (If `main` returned first, the runtime would shut down and drop the task, which is a different way to lose work.)
+
+▶ Run: `cargo run -p advanced-07-async --example s05_dropped_handle_detaches`
 
 </details>
 
@@ -765,6 +814,8 @@ async fn main() {
 
 Right. `fast` completes, dropping its own guard as its body ends. `select!` then drops the `slow` future, suspended at its `sleep`, which drops its guard. `slow: finished` never prints. Only then does the branch value reach `println!`.
 
+▶ Run: `cargo run -p advanced-07-async --example s05_select_cancels_by_drop`
+
 </details>
 
 This is why *cancellation safety* matters. If a future has done part of its work when it is dropped, that work is lost. tokio documents this per method: `mpsc::Receiver::recv` is documented as cancel safe (no message is lost if the branch loses), while `AsyncReadExt::read_exact` is documented as not cancel safe ("some data may already have been read into `buf`"). In a loop, prefer cancel-safe operations as branches, and create long-lived futures once outside the loop and poll them by `&mut`, which requires pinning:
@@ -798,7 +849,13 @@ async fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s05_select_loop_pinned_deadline`
+
 Without the `pin!`, `_ = &mut deadline` fails with `` error[E0277]: `PhantomPinned` cannot be unpinned `` and the note "required for `&mut Sleep` to implement `Future`". The exact message count depends on timing (the checked run received 4).
+
+To see what cancellation safety means in practice, this example reads the same 4 bytes through an in-memory pipe twice while another `select!` branch wins in the middle: a fresh `read_exact` on each iteration loses the 2 bytes it had already read (and then hits end of file), while `read` into a buffer kept outside the loop keeps them.
+
+▶ Run: `cargo run -p advanced-07-async --example s05_cancel_safety_read_exact`
 
 ### Pitfalls
 
@@ -822,6 +879,8 @@ where
     // ...
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s06_spawn_signature` (a wrapper with the same signature that forwards to `tokio::spawn`)
 
 A future is `Send` only if every value stored across an `.await` is `Send`. Values that live entirely between two awaits are never stored in the state machine, so they do not matter. This is the same auto-trait reasoning as in the [threads, Send and Sync deep dive](../06-concurrency/README.md), applied to the generated state type.
 
@@ -847,6 +906,8 @@ error: future cannot be sent between threads safely
 note: future is not `Send` as this value is used across an await
 ```
 
+▶ Must fail to compile: [snippets/s06_rc_across_await.rs](snippets/s06_rc_across_await.rs)
+
 The error has no code. The note points at the exact `.await` and the value held across it. The same happens, constantly in real code, with a `std::sync::MutexGuard`, which is `!Send` because it must be unlocked on the thread that locked it:
 
 ```rust
@@ -869,6 +930,8 @@ async fn main() {
 ```
 
 This fails with the same `future cannot be sent between threads safely`, naming `std::sync::MutexGuard<'_, u32>`.
+
+▶ Must fail to compile: [snippets/s06_mutex_guard_across_await.rs](snippets/s06_mutex_guard_across_await.rs)
 
 **Quiz:** You add an explicit `drop` before the await. Does it compile now with rustc 1.97?
 
@@ -902,6 +965,8 @@ async fn main() {
 **B.** No: still `future cannot be sent between threads safely`
 
 Right. The checked build still fails, with the note "await occurs here, with `mut guard` maybe used later". The `Send` analysis for the generated type goes by the variable's lexical scope, and `drop(guard)` moves the value without ending the binding's scope. End the scope with a block instead.
+
+▶ Must fail to compile: [snippets/quiz_s06_drop_guard_still_not_send.rs](snippets/quiz_s06_drop_guard_still_not_send.rs)
 
 </details>
 
@@ -957,6 +1022,8 @@ async fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s06_three_send_fixes`
+
 Prefer fix 1 when the critical section has no awaits; a `std::sync::Mutex` held briefly is cheaper than tokio's. Use `tokio::sync::Mutex` only when you genuinely need to hold the lock across an `.await`. `spawn_local` drops the `Send` bound (it still needs `'static`) by pinning the task to the thread driving the `LocalSet`.
 
 **Quiz:** No spawn this time: the `Rc` lives across awaits in the body of `#[tokio::main]` itself. Does it compile?
@@ -984,6 +1051,8 @@ async fn main() {
 
 Right. `#[tokio::main]` passes the body to `Runtime::block_on`, which polls it on the calling thread and has no `Send` bound. `join!` does not spawn either. Only futures handed to `tokio::spawn` must be `Send`.
 
+▶ Run: `cargo run -p advanced-07-async --example quiz_s06_rc_in_tokio_main`
+
 </details>
 
 ### Why 'static
@@ -995,7 +1064,11 @@ error[E0373]: async block may outlive the current function, but it borrows `name
   = note: async blocks are not executed immediately and must either take a reference or ownership of outside variables they use
 ```
 
+▶ Must fail with E0373: [snippets/s06_spawn_borrows_local.rs](snippets/s06_spawn_borrows_local.rs)
+
 Use `async move` with owned data or an `Arc` clone per task. `join!`, by contrast, borrows freely, because the joined futures cannot outlive the statement that awaits them. That makes `join!` (or `futures::future::join_all`) the right tool when you want concurrency over borrowed data without parallelism.
+
+▶ Run: `cargo run -p advanced-07-async --example s06_join_borrows_freely`
 
 ### Pitfalls
 
@@ -1025,7 +1098,9 @@ warning: use of `async fn` in public traits is discouraged as auto trait bounds 
   = note: `#[warn(async_fn_in_trait)]` on by default
 ```
 
-The reason: a generic caller that wants to `tokio::spawn` the returned future has no way to say "and it must be `Send`". Trying it gives "future cannot be sent between threads safely", with the note "future is not `Send` as it awaits another future which is not `Send`". The fix, also suggested by the compiler, is to write the desugared signature with the bound you want. Implementors can still write `async fn`:
+▶ Compiles with this warning: [snippets/s07_async_fn_in_pub_trait_warns.rs](snippets/s07_async_fn_in_pub_trait_warns.rs)
+
+The reason: a generic caller that wants to `tokio::spawn` the returned future has no way to say "and it must be `Send`". Trying it gives "future cannot be sent between threads safely", with the note "future is not `Send` as it awaits another future which is not `Send`" ([snippets/s07_generic_caller_cannot_require_send.rs](snippets/s07_generic_caller_cannot_require_send.rs)). The fix, also suggested by the compiler, is to write the desugared signature with the bound you want. Implementors can still write `async fn`:
 
 ```rust
 use std::future::Future;
@@ -1062,7 +1137,9 @@ impl DynStore for Mem {
 }
 ```
 
-Adding `+ Send` is a promise for all implementations: an implementation that holds an `Rc` across an `.await` no longer compiles. Removing the bound later is a breaking change, so decide deliberately.
+▶ Run: `cargo run -p advanced-07-async --example s07_send_bound_in_trait`
+
+Adding `+ Send` is a promise for all implementations: an implementation that holds an `Rc` across an `.await` no longer compiles ([snippets/s07_impl_breaks_send_bound.rs](snippets/s07_impl_breaks_send_bound.rs)). Removing the bound later is a breaking change, so decide deliberately.
 
 **Quiz:** What happens with an `async fn` trait used as a trait object?
 
@@ -1085,6 +1162,8 @@ fn use_it(_s: &dyn Store) {}
 
 Right. The note says "...because method `get` is `async`". Each implementation returns a differently sized future, so there is no single vtable signature. Return `Pin<Box<dyn Future>>` by hand, as in `DynStore` above, or use a helper crate such as `async-trait`. (No warning here because the trait is private.)
 
+▶ Must fail with E0038: [snippets/quiz_s07_async_fn_not_dyn_compatible.rs](snippets/quiz_s07_async_fn_not_dyn_compatible.rs)
+
 </details>
 
 ### Async closures and AsyncFn bounds
@@ -1102,6 +1181,8 @@ fn main() {
 ```text
 error: captured variable cannot escape `FnMut` closure body
 ```
+
+▶ Must fail to compile: [snippets/s07_closure_future_cannot_borrow.rs](snippets/s07_closure_future_cannot_borrow.rs)
 
 Async closures (`async |x| ...`) and the `AsyncFn`, `AsyncFnMut` and `AsyncFnOnce` bounds, stable since Rust 1.85, solve this: the returned future is allowed to borrow from the closure for the duration of the call, so mutation through captures works. Plain closures returning futures still satisfy `AsyncFn` bounds. This builds on the closure traits from the [closures deep dive](../04-closures-iterators/README.md).
 
@@ -1131,6 +1212,8 @@ fn main() {
     assert_eq!(run_ready(twice(|x| async move { x * 3 })), 9);
 }
 ```
+
+▶ Run: `cargo run -p advanced-07-async --example s07_async_closures` (includes `run_ready` from section 1)
 
 ### Pitfalls
 
@@ -1175,6 +1258,7 @@ async fn main() {
     tokio::join!(offloaded(), offloaded());
     let pooled = t.elapsed().as_millis();
     println!("{blocking} {yielding} {pooled}");
+    assert!(blocking >= 200 && yielding < blocking && pooled < blocking, "{blocking} {yielding} {pooled}");
 }
 ```
 
@@ -1190,6 +1274,8 @@ async fn main() {
 **B.** About 200 ms
 
 Right. Each `bad()` blocks the only thread for its whole first poll, so the two sleeps happen one after the other. The checked run printed about 200 ms for `bad`, about 101 ms for `good`, and about 100 ms for `spawn_blocking`, which runs the closures on tokio's separate blocking thread pool.
+
+▶ Run: `cargo run -p advanced-07-async --example s08_blocking_vs_yielding`
 
 </details>
 
@@ -1225,14 +1311,18 @@ async fn main() {
 error: deadline has elapsed
 ```
 
+▶ Run: `cargo run -p advanced-07-async --example s08_timeout_cancels`
+
 ### Runtimes are not interchangeable
 
-The `Future` trait is in `core`, but timers, sockets, spawning and the reactor that calls wakers belong to a runtime. A `tokio::time::sleep` needs a tokio runtime to be running; polling it with `futures::executor::block_on` outside one panics with "there is no reactor running, must be called from the context of a Tokio 1.x runtime". Other ecosystems make different choices: smol on native targets, `wasm-bindgen-futures` driving futures from the browser's JavaScript event loop, and WASI targets, whose executors build on what the host provides. Library code that sticks to `core` and `futures` traits (as `futures::join!` does) stays portable; code that calls `tokio::spawn` does not.
+The `Future` trait is in `core`, but timers, sockets, spawning and the reactor that calls wakers belong to a runtime. A `tokio::time::sleep` needs a tokio runtime to be running; polling it with the `block_on` from section 3 (or `futures::executor::block_on`) outside one panics with "there is no reactor running, must be called from the context of a Tokio 1.x runtime". Other ecosystems make different choices: smol on native targets, `wasm-bindgen-futures` driving futures from the browser's JavaScript event loop, and WASI targets, whose executors build on what the host provides. Library code that sticks to `core` and `futures` traits (as `futures::join!` does) stays portable; code that calls `tokio::spawn` does not.
+
+▶ Run: `cargo run -p advanced-07-async --example s08_no_reactor_panics` (panics on purpose)
 
 ### Pitfalls
 
 - Calling blocking APIs (file I/O through `std::fs`, a synchronous HTTP client, `thread::sleep`) directly in async code.
-- Nesting runtimes: calling `Runtime::block_on` from inside an async context panics in tokio with "Cannot start a runtime from within a runtime".
+- Nesting runtimes: calling `Runtime::block_on` from inside an async context panics in tokio with "Cannot start a runtime from within a runtime" (`cargo run -p advanced-07-async --example s08_nested_runtime_panics`).
 - Treating `timeout` as "stop waiting but let it finish". The inner future is dropped; spawn it if it must complete.
 - Assuming a library is runtime-agnostic because it exposes plain futures. Check what its leaf futures need.
 
@@ -1240,28 +1330,27 @@ The `Future` trait is in `core`, but timers, sockets, spawning and the reactor t
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution. Exercises 1, 3 and 4 use tokio; exercise 2 is std-only.
+Ordered from warm-up to harder. Exercises 1, 3 and 4 use tokio; exercise 2 is std-only.
+
+Work in [`src/exercises.rs`](src/exercises.rs): each exercise is a function or type with a `todo!()` body and a doc comment stating the task. Check your work with `cargo test -p advanced-07-async` (the tests are in [`tests/exercises.rs`](tests/exercises.rs)). The reference solutions are in [`src/solutions.rs`](src/solutions.rs); `cargo test -p advanced-07-async --features solutions` runs the same tests against them.
 
 ### 1. Join three loads [Level 1]
 
-This takes about 450 ms. Make it take about 200 ms without spawning, and assert the elapsed time is under 300 ms.
+`load_all` loads three values one after another and takes about 450 ms. Make it take about 200 ms without spawning. The tests check the results and that the elapsed time is at least 200 ms and under 300 ms.
 
+<!-- not checked: the starting point shown in the doc comment of load_all in src/exercises.rs -->
 ```rust
-use std::time::{Duration, Instant};
-use tokio::time::sleep;
-
-async fn load(name: &str, ms: u64) -> String {
-    sleep(Duration::from_millis(ms)).await;
+pub async fn load(name: &str, ms: u64) -> String {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
     format!("{name} loaded")
 }
 
-#[tokio::main]
-async fn main() {
-    let t = Instant::now();
+// Starting point (sequential):
+pub async fn load_all() -> (String, String, String) {
     let a = load("user", 100).await;
     let b = load("posts", 150).await;
     let c = load("prefs", 200).await;
-    println!("{a}, {b}, {c} in ~{} ms", t.elapsed().as_millis());
+    (a, b, c)
 }
 ```
 
@@ -1276,33 +1365,20 @@ The three loads are independent. Which macro polls several futures inside the cu
 <summary>Show solution</summary>
 
 ```rust
-use std::time::{Duration, Instant};
-use tokio::time::sleep;
-
-async fn load(name: &str, ms: u64) -> String {
-    sleep(Duration::from_millis(ms)).await;
-    format!("{name} loaded")
-}
-
-#[tokio::main]
-async fn main() {
-    let t = Instant::now();
-    let (a, b, c) = tokio::join!(load("user", 100), load("posts", 150), load("prefs", 200));
-    let ms = t.elapsed().as_millis();
-    println!("{a}, {b}, {c} in ~{ms} ms");
-    assert_eq!(a, "user loaded");
-    assert_eq!(c, "prefs loaded");
-    assert!(ms >= 200 && ms < 300, "took {ms} ms");
+pub async fn load_all() -> (String, String, String) {
+    tokio::join!(load("user", 100), load("posts", 150), load("prefs", 200))
 }
 ```
 
-`join!` polls all three futures in one task, so their timers run at the same time and the total is the longest one (about 200 ms, measured at 201 ms). No `'static` or `Send` bounds are involved because nothing is spawned.
+▶ Tested as `load_all` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-07-async --features solutions ex1`
+
+`join!` polls all three futures in one task, so their timers run at the same time and the total is the longest one (about 200 ms). No `'static` or `Send` bounds are involved because nothing is spawned.
 
 </details>
 
 ### 2. A Countdown future on your own executor [Level 2]
 
-Std only. Write `Countdown::new(n)`, a future whose output is `(Vec<u32>, u32)`: the ticks it counted down through (`[3, 2, 1]` for 3) and the number of times it was polled. Drive it with the `block_on` from section 3, and check that it also works when awaited inside an async block.
+Std only. Write `Countdown::new(n)`, a future whose output is `(Vec<u32>, u32)`: the ticks it counted down through (`[3, 2, 1]` for 3) and the number of times it was polled. `src/exercises.rs` provides the `block_on` from section 3; the tests drive `Countdown` with it, await it inside an async block, and also await it on tokio.
 
 <details>
 <summary>Hint</summary>
@@ -1315,43 +1391,26 @@ Keep `remaining`, `polls` and `ticks` in the struct. It has no self-references, 
 <summary>Show solution</summary>
 
 ```rust
-use std::future::Future;
-use std::pin::{Pin, pin};
-use std::sync::Arc;
-use std::task::{Context, Poll, Wake, Waker};
-use std::thread::{self, Thread};
-
-struct ThreadWaker(Thread);
-impl Wake for ThreadWaker {
-    fn wake(self: Arc<Self>) { self.0.unpark(); }
-}
-
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = pin!(fut);
-    let waker = Waker::from(Arc::new(ThreadWaker(thread::current())));
-    let mut cx = Context::from_waker(&waker);
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => thread::park(),
-        }
-    }
-}
-
-struct Countdown {
+pub struct Countdown {
     remaining: u32,
     polls: u32,
     ticks: Vec<u32>,
 }
 
 impl Countdown {
-    fn new(n: u32) -> Self {
-        Countdown { remaining: n, polls: 0, ticks: Vec::new() }
+    /// A countdown starting at `n`.
+    pub fn new(n: u32) -> Self {
+        Countdown {
+            remaining: n,
+            polls: 0,
+            ticks: Vec::new(),
+        }
     }
 }
 
 impl Future for Countdown {
     type Output = (Vec<u32>, u32);
+
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = &mut *self; // Countdown is Unpin, so DerefMut is available
         this.polls += 1;
@@ -1364,55 +1423,30 @@ impl Future for Countdown {
         Poll::Pending
     }
 }
-
-fn main() {
-    let (ticks, polls) = block_on(Countdown::new(3));
-    assert_eq!(ticks, [3, 2, 1]);
-    assert_eq!(polls, 4);
-
-    // It also composes inside an async block.
-    let total = block_on(async {
-        let (a, _) = Countdown::new(2).await;
-        let (b, _) = Countdown::new(1).await;
-        a.len() + b.len()
-    });
-    assert_eq!(total, 3);
-}
 ```
 
-Each `Pending` is paired with a wake, which unparks the executor thread, so `block_on` polls again; n pending polls plus the final ready one gives n + 1 polls. Inside the async block, the waker reaching `Countdown` is the same one `block_on` created, forwarded through each `.await`.
+▶ Tested as `Countdown` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-07-async --features solutions ex2`
+
+Each `Pending` is paired with a wake, which unparks the executor thread, so `block_on` polls again; n pending polls plus the final ready one gives n + 1 polls. Inside an async block, the waker reaching `Countdown` is the one `block_on` created, forwarded through each `.await`.
 
 </details>
 
 ### 3. Make the spawned future Send [Level 3]
 
-This fails with `future cannot be sent between threads safely`. Fix it without changing the mutex type, and assert that after the four tasks, `"a"` was counted 3 times and `"b"` once.
+This version of `record` fails with `future cannot be sent between threads safely` when its future is passed to `tokio::spawn`. Fix it without changing the mutex type. The tests spawn four tasks for `"a"`, `"b"`, `"a"`, `"a"` and check that `"a"` was counted 3 times and `"b"` once.
 
+<!-- not checked: the starting point shown in the doc comment of record in src/exercises.rs; the same error is checked by snippets/s06_mutex_guard_across_await.rs -->
 ```rust
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
-async fn audit(_word: &str, _count: u32) {
+pub async fn audit(_word: &str, _count: u32) {
     tokio::task::yield_now().await;
 }
 
-async fn record(hits: Arc<Mutex<HashMap<String, u32>>>, word: String) {
+// Starting point (not Send):
+pub async fn record(hits: Arc<Mutex<HashMap<String, u32>>>, word: String) {
     let mut map = hits.lock().unwrap();
     let entry = map.entry(word.clone()).or_insert(0);
     *entry += 1;
     audit(&word, *entry).await;
-}
-
-#[tokio::main]
-async fn main() {
-    let hits = Arc::new(Mutex::new(HashMap::new()));
-    let mut handles = Vec::new();
-    for w in ["a", "b", "a", "a"] {
-        handles.push(tokio::spawn(record(Arc::clone(&hits), w.to_string())));
-    }
-    for h in handles {
-        h.await.unwrap();
-    }
 }
 ```
 
@@ -1427,14 +1461,7 @@ Which value is alive across `audit(...).await`? Copy what you need out of the ma
 <summary>Show solution</summary>
 
 ```rust
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
-async fn audit(_word: &str, _count: u32) {
-    tokio::task::yield_now().await;
-}
-
-async fn record(hits: Arc<Mutex<HashMap<String, u32>>>, word: String) {
+pub async fn record(hits: Arc<Mutex<HashMap<String, u32>>>, word: String) {
     let count = {
         let mut map = hits.lock().unwrap();
         let entry = map.entry(word.clone()).or_insert(0);
@@ -1443,22 +1470,9 @@ async fn record(hits: Arc<Mutex<HashMap<String, u32>>>, word: String) {
     }; // the MutexGuard is gone before any await
     audit(&word, count).await;
 }
-
-#[tokio::main]
-async fn main() {
-    let hits = Arc::new(Mutex::new(HashMap::new()));
-    let mut handles = Vec::new();
-    for w in ["a", "b", "a", "a"] {
-        handles.push(tokio::spawn(record(Arc::clone(&hits), w.to_string())));
-    }
-    for h in handles {
-        h.await.unwrap();
-    }
-    let map = hits.lock().unwrap();
-    assert_eq!(map["a"], 3);
-    assert_eq!(map["b"], 1);
-}
 ```
+
+▶ Tested as `record` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-07-async --features solutions ex3`
 
 The state stored at `audit(...).await` now holds only `hits`, `word` and a `u32`, all `Send`, so `record`'s future is `Send` and can be spawned. The lock is also held for less time, which is good for contention regardless.
 
@@ -1466,7 +1480,7 @@ The state stored at `audit(...).await` now holds only `hits`, `word` and a `u32`
 
 ### 4. Retry with a per-attempt timeout [Level 4]
 
-Write `retry(attempts, per_try, f)` where `f` is an async closure taking the attempt number (starting at 1) and returning `Result<T, E>`. Each attempt is bounded by `per_try`. Return the first `Ok`, or the outcome of the last attempt as `RetryError::Failed(e)` or `RetryError::TimedOut`. The closure must be allowed to mutate captured state (count its calls). Test three cases: succeeds on attempt 3, always too slow, always fails.
+Write `retry(attempts, per_try, f)` where `f` is an async closure taking the attempt number (starting at 1) and returning `Result<T, E>`. Each attempt is bounded by `per_try`. Return the first `Ok`, or the outcome of the last attempt as `RetryError::Failed(e)` or `RetryError::TimedOut`. The closure must be allowed to mutate captured state (count its calls). The tests cover: succeeds on attempt 3, succeeds at once, always too slow, always fails, a failure followed by a timeout, and that a timed-out attempt is really cancelled.
 
 <details>
 <summary>Hint</summary>
@@ -1479,22 +1493,26 @@ Use an `F: AsyncFnMut(u32) -> Result<T, E>` bound so the closure can mutate capt
 <summary>Show solution</summary>
 
 ```rust
-use std::time::Duration;
-use tokio::time::{sleep, timeout};
-
 #[derive(Debug, PartialEq)]
-enum RetryError<E> {
+pub enum RetryError<E> {
+    /// The last attempt did not finish within `per_try`.
     TimedOut,
+    /// The last attempt returned this error.
     Failed(E),
 }
 
-async fn retry<T, E, F>(attempts: u32, per_try: Duration, mut f: F) -> Result<T, RetryError<E>>
+/// Retries `f` up to `attempts` times, each bounded by `per_try`.
+///
+/// `AsyncFnMut` lets each call's future borrow the closure mutably, so the
+/// closure can mutate its captures. When the timeout fires, `timeout` drops
+/// the attempt's future, so a slow attempt is cancelled.
+pub async fn retry<T, E, F>(attempts: u32, per_try: Duration, mut f: F) -> Result<T, RetryError<E>>
 where
     F: AsyncFnMut(u32) -> Result<T, E>,
 {
     let mut last = RetryError::TimedOut;
     for attempt in 1..=attempts {
-        match timeout(per_try, f(attempt)).await {
+        match tokio::time::timeout(per_try, f(attempt)).await {
             Ok(Ok(v)) => return Ok(v),
             Ok(Err(e)) => last = RetryError::Failed(e),
             Err(_elapsed) => last = RetryError::TimedOut, // f's future was dropped
@@ -1502,32 +1520,9 @@ where
     }
     Err(last)
 }
-
-#[tokio::main]
-async fn main() {
-    // Fails twice, then succeeds. The closure mutates captured state (AsyncFnMut).
-    let mut calls = 0;
-    let r: Result<&str, RetryError<String>> = retry(5, Duration::from_millis(100), async |n| {
-        calls += 1;
-        if n < 3 { Err(format!("attempt {n} failed")) } else { Ok("ok") }
-    })
-    .await;
-    assert_eq!(r, Ok("ok"));
-    assert_eq!(calls, 3);
-
-    // Always too slow: every attempt is cancelled by the timeout.
-    let r: Result<(), RetryError<()>> = retry(3, Duration::from_millis(20), async |_| {
-        sleep(Duration::from_millis(200)).await;
-        Ok(())
-    })
-    .await;
-    assert_eq!(r, Err(RetryError::TimedOut));
-
-    // Always fails: the last error is returned.
-    let r: Result<(), RetryError<u32>> = retry(2, Duration::from_millis(50), async |n| Err(n)).await;
-    assert_eq!(r, Err(RetryError::Failed(2)));
-}
 ```
+
+▶ Tested as `retry` in [src/solutions.rs](src/solutions.rs): `cargo test -p advanced-07-async --features solutions ex4`
 
 `AsyncFnMut` lets each call's future borrow the closure mutably, which is what allows `calls += 1` inside an async closure; with `Fn() -> Fut` the future could not borrow the closure's captures. When the timeout fires, `timeout` drops the attempt's future, so a slow attempt is cancelled rather than left running.
 

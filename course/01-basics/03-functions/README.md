@@ -2,7 +2,16 @@
 
 # Functions and expressions
 
-Rust is an expression language with a strict, fully annotated function boundary. This page goes from `fn` syntax through tail expressions, the never type, closures and function pointers. Every snippet compiles (or fails exactly as stated) on Rust 2021; paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+Rust is an expression language with a strict, fully annotated function boundary. This page goes from `fn` syntax through tail expressions, the never type, closures and function pointers. Every code block is checked against rustc 1.97 (edition 2024): blocks that run are examples in this crate, blocks that must fail are snippets that produce exactly the error stated. You can also paste any of them into the [Rust Playground](https://play.rust-lang.org/).
+
+## How to use this lesson
+
+This lesson is the Cargo package `basics-03-functions`:
+
+- `examples/`: every runnable block, named by section (`s03_early_return.rs`). Run one with `cargo run -p basics-03-functions --example <name>`; the `▶ Run` line under each block gives the exact command.
+- `snippets/`: blocks that must fail to compile, each with the error it must produce in its first lines. Try one from this directory with `rustc --edition 2024 --crate-type lib snippets/<name>.rs`.
+- `src/exercises.rs`: the exercises at the end. Check your work with `cargo test -p basics-03-functions`; the reference solutions are in `src/solutions.rs` (`cargo test -p basics-03-functions --features solutions`).
+- `cargo xtask check course/01-basics/03-functions` (from the repo root) verifies all of the above.
 
 **Sections:** [1 · Anatomy of a fn](#s1) · [2 · Statements vs expressions](#s2) · [3 · Tail expressions & return](#s3) · [4 · Blocks & unit](#s4) · [5 · The never type](#s5) · [6 · Value vs reference](#s6) · [7 · Closures](#s7) · [8 · fn pointers & methods](#s8) · [Exercises](#ex) · [Cheat sheet](#recap)
 
@@ -40,8 +49,11 @@ fn main() {
     let r: () = greet("Ferris");     // hello, Ferris  (r is ())
     println!("{:?}", swap((1, 2)));   // (2, 1)
     println!("{}", bump(1));          // 2
+    println!("{}", area(0, 3, 4));    // 12
 }
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s01_anatomy_of_a_fn`
 
 ### Items are order-independent and can nest
 
@@ -56,6 +68,8 @@ fn outer() -> i32 {
 fn later() -> i32 { 1 }                   // defined after use: fine
 ```
 
+▶ Run: `cargo run -p basics-03-functions --example s01_nested_items` (adds a `main` that prints `outer()`)
+
 > Rust has no default arguments, no named arguments and no overloading by parameter list. The idioms instead are distinct names (`new`, `with_capacity`), an options struct, a builder, or generics over a trait.
 
 **Quiz:** What does the compiler say about this?
@@ -63,6 +77,8 @@ fn later() -> i32 { 1 }                   // defined after use: fine
 ```rust
 fn add(a, b: i32) -> i32 { a + b }
 ```
+
+▶ Must fail to compile: [snippets/s01_quiz_param_needs_type.rs](snippets/s01_quiz_param_needs_type.rs)
 
 - **A.** It infers `a: i32` from the `a + b` expression
 - **B.** Parse error: expected one of `:`, `@`, or `|`, found `,`
@@ -87,6 +103,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0434: [snippets/s01_quiz_nested_fn_no_capture.rs](snippets/s01_quiz_nested_fn_no_capture.rs)
+
 - **A.** Yes, prints 6
 - **B.** No: error E0434, can't capture dynamic environment in a fn item
 - **C.** No: `triple` must be declared at module level
@@ -96,7 +114,7 @@ fn main() {
 
 **B.** No: error E0434, can't capture dynamic environment in a fn item
 
-Right. Nesting a `fn` is allowed, but it is an independent item with no environment. rustc's help line says it all: "use the `|| { ... }` closure form instead". (If `factor` were a `const`, it would work, because consts are items.)
+Right. Nesting a `fn` is allowed, but it is an independent item with no environment. rustc's help line says it all: "use the `|| { ... }` closure form instead". (If `factor` were a `const`, it would work, because consts are items: `cargo run -p basics-03-functions --example s01_quiz_nested_fn_uses_const` prints 6.)
 
 </details>
 
@@ -116,11 +134,17 @@ Almost everything else is an expression: literals, operators, calls, blocks `{ }
 let x = (let y = 6);
 // error: expected expression, found `let` statement
 // let is a statement, so it has no value to bind
+```
 
+▶ Must fail to compile: [snippets/s02_let_is_not_an_expression.rs](snippets/s02_let_is_not_an_expression.rs)
+
+```rust
 let mut y = 0;
 let z = (y = 5);          // assignment IS an expression...
 println!("{:?} {y}", z);  // () 5   ...but its value is ()
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s02_assignment_is_unit`
 
 > **Why `x = y = 5` doesn't chain.** In C, assignment yields the assigned value. In Rust it yields `()`, so `a = b = 5` would try to put `()` into `a`. That's deliberate: it kills the `if (x = 5)` bug class, because `if` needs a `bool` and gets `()`.
 
@@ -137,7 +161,7 @@ Block-like expressions (`if`, `match`, `loop`, `while`, `for`, plain blocks) can
 
 **B.** `()`
 
-Right. Assignment is an expression whose value is always `()`. It compiles (with an `unused_parens` warning), `y` becomes 5, and `z` is `()`.
+Right. Assignment is an expression whose value is always `()`. It compiles (with an `unused_parens` warning, "unnecessary parentheses around assigned value"), `y` becomes 5, and `z` is `()`. This is the `s02_assignment_is_unit` example above.
 
 </details>
 
@@ -158,6 +182,8 @@ fn five() -> i32 {
 //     5;
 //      - help: remove this semicolon to return this value
 ```
+
+▶ Must fail with E0308: [snippets/s03_missing_tail_semicolon.rs](snippets/s03_missing_tail_semicolon.rs)
 
 ### Early return
 
@@ -181,6 +207,8 @@ fn classify(n: i32) -> &'static str {
 }
 ```
 
+▶ Run: `cargo run -p basics-03-functions --example s03_early_return` (adds a `main` that calls both)
+
 > **Pitfall: `if` without `else` is `()`-typed.** If there's no `else`, the missing branch yields `()`, so the `then` branch must also be `()`. Writing a value there (expecting it to "return") is a type error. Either add `else` or write `return`.
 
 **Quiz:** What happens?
@@ -191,6 +219,8 @@ fn abs(n: i32) -> i32 {
     n
 }
 ```
+
+▶ Must fail with E0308: [snippets/s03_quiz_if_without_else.rs](snippets/s03_quiz_if_without_else.rs)
 
 - **A.** Works: returns `-n` for negatives, else `n`
 - **B.** E0308: expected `()`, found `i32` on `-n`
@@ -219,6 +249,8 @@ fn find() -> i32 {
     r + 10
 }
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s03_quiz_return_in_closure` (prints the answer)
 
 - **A.** 1, because `return` exits `find`
 - **B.** 11
@@ -257,7 +289,10 @@ let found = 'search: {
     }
     None
 };                                // found == Some(8)
+println!("{w} {kind} {label} {found:?}"); // 9 odd digit Some(8)
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s04_block_expressions`
 
 ### The unit type `()`
 
@@ -267,7 +302,10 @@ let found = 'search: {
 let () = println!("unit");   // pattern-matching on () proves the type
 let v = { 1; 2; };              // no tail, so v: ()
 println!("{:?}", v);           // ()
+println!("{}", std::mem::size_of::<()>()); // 0
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s04_unit_type`
 
 > **Pitfall:** a stray `;` at the end of a block used as a value silently produces `()`. You usually find out at the next use ("expected `i32`, found `()`"), not at the block itself. When a type error mentions an unexpected `()`, look for a trailing semicolon or an `if` without `else`.
 
@@ -320,16 +358,23 @@ fn parse_or_quit(s: &str) -> u32 {
     n * 2
 }
 
+println!("{}", port("8080"));          // 8080
+println!("{}", parse_or_quit("21"));   // 42
+
 // continue is also an expression of type !
+let mut sum = 0;
 for x in [Some(1), None, Some(3)] {
     let v = match x { Some(v) => v, None => continue };
-    // ...
+    sum += v;
 }
+println!("{sum}");                     // 4
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s05_never_type` (also contains `fn forever() -> i32 { loop {} }` from the next paragraph)
 
 A function returning `i32` may also have a body of type `!`: `fn forever() -> i32 { loop {} }` compiles. The macros `todo!()`, `unimplemented!()` and `unreachable!()` are all `!`-typed for the same reason, which makes them handy placeholders.
 
-> **Stable vs unstable.** On stable Rust you can write `!` as a function's return type (and in `fn`-pointer types), but not as a general type: `let x: ! = panic!();` is error E0658, "the `!` type is experimental". For an "impossible" value in generic code, stable Rust uses `std::convert::Infallible`, an enum with no variants, e.g. `Result<T, Infallible>`.
+> **Stable vs unstable.** On stable Rust you can write `!` as a function's return type (and in `fn`-pointer types), but not as a general type: `let x: ! = panic!();` is error E0658, "the `!` type is experimental" ([snippets/s05_never_type_is_unstable.rs](snippets/s05_never_type_is_unstable.rs)). For an "impossible" value in generic code, stable Rust uses `std::convert::Infallible`, an enum with no variants, e.g. `Result<T, Infallible>`.
 
 **Quiz:** Does this compile?
 
@@ -338,6 +383,8 @@ fn g() -> ! {
     loop { break; }
 }
 ```
+
+▶ Must fail with E0308: [snippets/s05_quiz_loop_with_break.rs](snippets/s05_quiz_loop_with_break.rs)
 
 - **A.** Yes: a `loop` is always `!`
 - **B.** No: E0308, expected `!`, found `()`
@@ -363,7 +410,7 @@ Right. A `loop` is `!` only when nothing breaks out of it. With `break;` its typ
 
 **C.** `continue` has type `!`, which coerces to `i32`
 
-Right. `continue` never yields a value, so its type is `!`, and `!` coerces to whatever the other arms produce. The `let` never sees a value from that arm.
+Right. `continue` never yields a value, so its type is `!`, and `!` coerces to whatever the other arms produce. The `let` never sees a value from that arm. The `s05_never_type` example runs this loop.
 
 </details>
 
@@ -385,12 +432,16 @@ fn add_one(n: &mut i32) { *n += 1; }        // write through the reference
 
 let x = 4;
 let y = square(x);                // x still usable: 4 16
+println!("{x} {y}");
 let owned = String::from("hello");
 len_of(&owned);                    // &String auto-derefs to &str
 consume(owned);                    // owned is moved; using it now is E0382
 let mut c = 1;
 add_one(&mut c);                   // note: &mut at the call site too
+println!("{c}");                   // 2
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s06_value_vs_reference`
 
 > Rust has no implicit pass-by-reference. If a function mutates your variable, the call site says `&mut`, so you can see it. (Method calls are the exception: `v.push(1)` auto-borrows `&mut v`; see section 8.) Prefer `&str` over `&String` and `&[T]` over `&Vec<T>` for parameters: they accept more callers.
 
@@ -405,6 +456,8 @@ add_one(&mut c);
 add_one_copy(c);
 println!("{c}");
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s06_quiz_mut_param_is_a_copy`
 
 - **A.** 3
 - **B.** 2
@@ -431,6 +484,8 @@ let inc = |x| x + 1;                          // inferred from use
 println!("{} {}", add(2, 3), inc(41));            // 5 42
 ```
 
+▶ Run: `cargo run -p basics-03-functions --example s07_closure_syntax`
+
 Inference picks **one concrete type** per closure. A closure is not generic: after its first use fixes the parameter type, calling it with another type is an error.
 
 ```rust
@@ -441,9 +496,11 @@ let b = id("one");
 // note: expected because the closure was earlier called with an argument of type `{integer}`
 ```
 
+▶ Must fail with E0308: [snippets/s07_closure_is_not_generic.rs](snippets/s07_closure_is_not_generic.rs)
+
 ### How capture works
 
-The compiler captures each variable in the *least demanding* way the body allows: by shared reference if it only reads, by mutable reference if it mutates, by value if it moves the variable out. (Since Rust 2021, closures capture individual fields like `p.x` rather than the whole struct.) The `move` keyword forces by-value capture of everything used, which you need when the closure outlives the current stack frame, e.g. `thread::spawn` or returning a closure.
+The compiler captures each variable in the *least demanding* way the body allows: by shared reference if it only reads, by mutable reference if it mutates, by value if it moves the variable out. (Since the 2021 edition, closures capture individual fields like `p.x` rather than the whole struct.) The `move` keyword forces by-value capture of everything used, which you need when the closure outlives the current stack frame, e.g. `thread::spawn` or returning a closure.
 
 ```rust
 let greeting = String::from("hi");
@@ -459,11 +516,14 @@ println!("{count}");                    // 2 (tick's borrow has ended)
 let name = String::from("Ferris");
 let give = move || name;               // moves name in, and returns it out
 let n = give();                         // "Ferris"; give can't be called again
+println!("{n}");
 
 let data = vec![1, 2, 3];
 let h = std::thread::spawn(move || data.iter().sum::<i32>());
 println!("{}", h.join().unwrap());     // 6
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s07_capture_modes`
 
 ### `Fn`, `FnMut`, `FnOnce`
 
@@ -481,13 +541,16 @@ fn call_twice(mut f: impl FnMut()) { f(); f(); }
 fn run_once<F: FnOnce() -> String>(f: F) -> String { f() }
 fn make_adder(k: i32) -> impl Fn(i32) -> i32 { move |x| x + k }
 
-apply(|v| v * 10, 4);                  // 40
+println!("{}", apply(|v| v * 10, 4));   // 40
 let mut log = Vec::new();
 call_twice(|| log.push("x"));          // log == ["x", "x"]
+println!("{log:?}");
 let s = String::from("bye");
-run_once(move || s);                   // "bye"
-make_adder(5)(1);                       // 6; `move` needed: k would dangle
+println!("{}", run_once(move || s));   // bye
+println!("{}", make_adder(5)(1));      // 6; `move` needed: k would dangle
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s07_fn_traits`
 
 > **Pitfalls.** (1) `move` doesn't make a closure `FnOnce`; `make_adder`'s closure is `move` and still `Fn`, because it only reads `k`. (2) While a closure holds a `&mut` capture, you can't use that variable elsewhere until the closure's last use. (3) `return` inside a closure returns from the closure (section 3).
 
@@ -499,6 +562,8 @@ let f = move || drop(s);
 f();
 f();
 ```
+
+▶ Must fail with E0382: [snippets/s07_quiz_fnonce_called_twice.rs](snippets/s07_quiz_fnonce_called_twice.rs)
 
 - **A.** Yes: `move` gave the closure its own copy of `s`
 - **B.** No: E0382, use of moved value `f`; the closure is only `FnOnce`
@@ -513,7 +578,16 @@ Right. The body moves `s` out of the closure's environment (into `drop`), so the
 
 </details>
 
-**Quiz:** Why does `let tick = || count += 1; tick();` fail to compile?
+**Quiz:** Why does this fail to compile?
+
+```rust
+let mut count = 0;
+let tick = || count += 1;
+tick();
+println!("{count}");
+```
+
+▶ Must fail with E0596: [snippets/s07_quiz_fnmut_needs_mut_binding.rs](snippets/s07_quiz_fnmut_needs_mut_binding.rs)
 
 - **A.** The closure is `FnMut`, and calling it needs a mutable binding: E0596
 - **B.** Closures can't mutate captured variables without `move`
@@ -524,7 +598,7 @@ Right. The body moves `s` out of the closure's environment (into `drop`), so the
 
 **A.** The closure is `FnMut`, and calling it needs a mutable binding: E0596
 
-Right. Mutating `count` means the closure holds `&mut count` and implements `FnMut`; calling an `FnMut` takes `&mut self`. rustc: "cannot borrow `tick` as mutable", fix with `let mut tick`. (This assumes `count` itself is `let mut`.)
+Right. Mutating `count` means the closure holds `&mut count` and implements `FnMut`; calling an `FnMut` takes `&mut self`. rustc: "cannot borrow `tick` as mutable, as it is not declared as mutable", and it suggests `let mut tick`. (`count` itself must be `let mut` too.)
 
 </details>
 
@@ -542,24 +616,31 @@ There are three related kinds of "callable" value:
 fn double(x: i32) -> i32 { x * 2 }
 fn negate(x: i32) -> i32 { -x }
 
-// A homogeneous table needs one type: fn pointers.
-let ops: [fn(i32) -> i32; 3] = [double, negate, |x| x + 100]; // closure captures nothing
-for op in ops { print!("{} ", op(5)); }                       // 10 -5 105
-
-std::mem::size_of_val(&double);    // 0: a function item is zero-sized
-let p: fn(i32) -> i32 = double;
-std::mem::size_of_val(&p);         // 8 on 64-bit: a real pointer
-
 // Generic bounds accept everything: fn items, fn pointers, closures.
 fn apply_gen<F: Fn(i32) -> i32>(f: F, v: i32) -> i32 { f(v) }
-let k = 3;
-apply_gen(|x| x * k, 2);            // 6  (capturing closure: fine)
-apply_gen(double, 2);               // 4
 
-// Paths to functions/methods can be passed directly:
-let words: Vec<String> = ["a", "b"].iter().map(|s| s.to_uppercase()).collect();
-let lens: Vec<usize> = words.iter().map(String::len).collect();   // [1, 1]
+fn main() {
+    // A homogeneous table needs one type: fn pointers.
+    let ops: [fn(i32) -> i32; 3] = [double, negate, |x| x + 100]; // closure captures nothing
+    for op in ops { print!("{} ", op(5)); }                       // 10 -5 105
+    println!();
+
+    println!("{}", std::mem::size_of_val(&double));  // 0: a function item is zero-sized
+    let p: fn(i32) -> i32 = double;
+    println!("{}", std::mem::size_of_val(&p) == std::mem::size_of::<usize>()); // true: a real pointer
+
+    let k = 3;
+    println!("{}", apply_gen(|x| x * k, 2));  // 6  (capturing closure: fine)
+    println!("{}", apply_gen(double, 2));     // 4
+
+    // Paths to functions/methods can be passed directly:
+    let words: Vec<String> = ["a", "bc"].iter().map(|s| s.to_uppercase()).collect();
+    let lens: Vec<usize> = words.iter().map(String::len).collect();
+    println!("{words:?} {lens:?}");           // ["A", "BC"] [1, 2]
+}
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s08_fn_pointers`
 
 > **Which to accept?** Default to a generic `impl Fn…`/`F: Fn…`: it takes closures and functions and is monomorphised (no indirection). Use `fn(..)` pointers for C FFI callbacks, or tables of plain functions. Use `Box<dyn Fn..>` when you must store different closures together.
 
@@ -582,7 +663,10 @@ c.bump();                    // auto-borrows &mut c
 Counter::bump(&mut c);      // the same call, spelled out
 println!("{}", c.get());    // 2
 let n = c.into_inner();     // c is moved; using it after this is E0382
+println!("{n}");            // 2
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example s08_methods`
 
 **Quiz:** Does this compile?
 
@@ -590,6 +674,8 @@ let n = c.into_inner();     // c is moved; using it after this is E0382
 let k = 3;
 let f: fn(i32) -> i32 = |x| x * k;
 ```
+
+▶ Must fail with E0308: [snippets/s08_quiz_capturing_closure_to_fn_ptr.rs](snippets/s08_quiz_capturing_closure_to_fn_ptr.rs)
 
 - **A.** Yes: any closure with a matching signature coerces to `fn`
 - **B.** No: E0308, the closure captures `k`
@@ -612,6 +698,8 @@ let a = c.into_inner();
 let b = c.into_inner();
 ```
 
+▶ Must fail with E0382: [snippets/s08_quiz_into_inner_moves.rs](snippets/s08_quiz_into_inner_moves.rs)
+
 - **A.** Returns 1 again
 - **B.** E0382: use of moved value `c`
 - **C.** E0596: `c` needs to be `mut`
@@ -629,7 +717,7 @@ Right. `into_inner(self)` takes the receiver by value, and `Counter` isn't `Copy
 
 ## Exercises
 
-Try each in the [Playground](https://play.rust-lang.org/) before opening the solution.
+Work in `src/exercises.rs`: each exercise is a function with a `todo!()` body. Check your work with `cargo test -p basics-03-functions` (the tests are in `tests/exercises.rs`). The reference solutions are in `src/solutions.rs`; `cargo test -p basics-03-functions --features solutions` runs the same tests against them.
 
 ### [Easy] 1. Expression-only max
 
@@ -646,18 +734,20 @@ Write `fn max3(a: i32, b: i32, c: i32) -> i32` using no `return`, no `mut` and n
 <summary>Show solution</summary>
 
 ```rust
-fn max3(a: i32, b: i32, c: i32) -> i32 {
+pub fn max3(a: i32, b: i32, c: i32) -> i32 {
     let ab = if a > b { a } else { b };
-    if ab > c { ab } else { c }        // no semicolon: this is the return value
+    if ab > c { ab } else { c } // no semicolon: this is the return value
 }
 // max3(3, 9, 4) == 9
 ```
+
+This is `max3` in [src/solutions.rs](src/solutions.rs).
 
 </details>
 
 ### [Medium] 2. Early returns with diverging else
 
-Write `fn parse_pair(s: &str) -> Option<(i32, i32)>` that parses `"3, 4"` into `Some((3, 4))` and returns `None` for anything malformed (`"3;4"`, `"x,1"`). Use `let`-`else` with early `return`, then explain why the `else` block type-checks.
+Write `fn parse_pair(s: &str) -> Option<(i32, i32)>` that parses `"3, 4"` into `Some((3, 4))` and returns `None` for anything malformed (`"3;4"`, `"x,1"`). Use `let`-`else` with early `return`, then explain why the `else` block type-checks. Bonus: write the same function with the `?` operator as `parse_pair_q`.
 
 <details>
 <summary>Hint</summary>
@@ -670,21 +760,27 @@ Write `fn parse_pair(s: &str) -> Option<(i32, i32)>` that parses `"3, 4"` into `
 <summary>Show solution</summary>
 
 ```rust
-fn parse_pair(s: &str) -> Option<(i32, i32)> {
+pub fn parse_pair(s: &str) -> Option<(i32, i32)> {
     let Some((l, r)) = s.split_once(',') else {
         return None;
     };
-    let Ok(a) = l.trim().parse::<i32>() else { return None };
-    let Ok(b) = r.trim().parse::<i32>() else { return None };
+    let Ok(a) = l.trim().parse::<i32>() else {
+        return None;
+    };
+    let Ok(b) = r.trim().parse::<i32>() else {
+        return None;
+    };
     Some((a, b))
 }
 // The else block must have type !, and `return None` does (return is a
 // diverging expression). The same thing with the ? operator:
-fn parse_pair_q(s: &str) -> Option<(i32, i32)> {
+pub fn parse_pair_q(s: &str) -> Option<(i32, i32)> {
     let (l, r) = s.split_once(',')?;
     Some((l.trim().parse().ok()?, r.trim().parse().ok()?))
 }
 ```
+
+Both are in [src/solutions.rs](src/solutions.rs). Clippy's `question_mark` lint would suggest the `?` version for the first one, which is why the solution file allows that lint there.
 
 </details>
 
@@ -703,10 +799,10 @@ The state has to live inside the closure, so it must be moved in. Which trait do
 <summary>Show solution</summary>
 
 ```rust
-fn make_counter() -> impl FnMut() -> u32 {
+pub fn make_counter() -> impl FnMut() -> u32 {
     let mut n = 0;
     move || {
-        n += 1;     // mutates the closure's own copy of n
+        n += 1; // mutates the closure's own copy of n
         n
     }
 }
@@ -718,6 +814,10 @@ println!("{}", other());              // 1
 // Without `move`, n would be borrowed from a stack frame that has
 // already returned, and the compiler rejects it (E0373).
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example ex3_make_counter` (the function is also in [src/solutions.rs](src/solutions.rs))
+
+▶ Without `move`, must fail with E0373: [snippets/ex3_counter_without_move.rs](snippets/ex3_counter_without_move.rs)
 
 </details>
 
@@ -736,7 +836,7 @@ Two type parameters with `Fn(i32) -> i32` bounds, a `where` clause, and `impl Fn
 <summary>Show solution</summary>
 
 ```rust
-fn compose<F, G>(f: F, g: G) -> impl Fn(i32) -> i32
+pub fn compose<F, G>(f: F, g: G) -> impl Fn(i32) -> i32
 where
     F: Fn(i32) -> i32,
     G: Fn(i32) -> i32,
@@ -751,9 +851,11 @@ println!("{}", h(5));                 // 20
 fn sq(x: i32) -> i32 { x * x }
 println!("{}", compose(sq, sq)(3));   // 81
 // A fn-pointer version would reject the capturing closure
-// `move |x| x + offset` (it can't coerce to fn), and every call would
-// go through an indirect pointer instead of being inlined.
+// `move |x| x + offset` (it can't coerce to fn), and each call would be
+// an indirect call through a pointer instead of a static, inlinable one.
 ```
+
+▶ Run: `cargo run -p basics-03-functions --example ex4_compose` (the function is also in [src/solutions.rs](src/solutions.rs))
 
 </details>
 

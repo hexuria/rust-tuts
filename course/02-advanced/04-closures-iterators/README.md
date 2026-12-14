@@ -2,7 +2,17 @@
 
 # Closures and iterators, from the inside
 
-How a closure becomes a struct, how the compiler picks its captures and its Fn trait, and how a chain of iterator adapters becomes one concrete type the optimizer can flatten into a loop. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+How a closure becomes a struct, how the compiler picks its captures and its Fn trait, and how a chain of iterator adapters becomes one concrete type the optimizer can flatten into a loop. Every code block below is checked with rustc 1.97 on the 2024 edition by this repository's checker; you can also paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
+
+## How to use this lesson
+
+This directory is the Cargo package `advanced-04-closures-iterators`.
+
+- Every runnable block is a program in [`examples/`](examples/). The line under the block gives the command, for example `cargo run -p advanced-04-closures-iterators --example s01_closure_sizes`. Blocks that are fragments in the text (no `fn main`) are wrapped in a `main` in the example file.
+- Every block that is meant to fail (or warn) is in [`snippets/`](snippets/), with the expected error or warning on its first lines. Try `rustc --edition 2024 snippets/<name>.rs` to see the full message.
+- Quiz answers link to the program that proves them, inside the Answer block.
+- The exercises in section 9 live in [`src/exercises.rs`](src/exercises.rs): `cargo test -p advanced-04-closures-iterators` runs the tests in [`tests/exercises.rs`](tests/exercises.rs) against your code, and `cargo test -p advanced-04-closures-iterators --features solutions` runs them against [`src/solutions.rs`](src/solutions.rs).
+- `cargo xtask check course/02-advanced/04-closures-iterators` checks everything at once.
 
 **Sections:** [1 · What a closure is](#s1) · [2 · Capture modes](#s2) · [3 · Fn, FnMut, FnOnce](#s3) · [4 · move closures](#s4) · [5 · Returning and storing](#s5) · [6 · The Iterator trait](#s6) · [7 · Custom iterators](#s7) · [8 · Collecting and folding](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
@@ -36,6 +46,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s01_closure_as_struct`
+
 The parenthesized form `Fn(i32) -> i32` is sugar for a generic trait whose argument list is a tuple. Writing the tuple form yourself is still unstable:
 
 ```rust
@@ -44,6 +56,8 @@ fn call<F: Fn<(i32,), Output = i32>>(f: F) -> i32 {
     f(1)
 }
 ```
+
+▶ Must fail with E0658: [snippets/s01_fn_tuple_form_unstable.rs](snippets/s01_fn_tuple_form_unstable.rs)
 
 ### A closure is exactly as big as its captures
 
@@ -71,6 +85,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s01_closure_sizes`
+
 **Quiz:** Predict: on a 64-bit target, what does this print?
 
 ```rust
@@ -90,6 +106,8 @@ println!("{}", std::mem::size_of_val(&by_ref));
 
 Right. Without `move`, the body only reads `a`, so the closure captures `&a`: one pointer, 8 bytes. Copying the value out happens inside the call, through the reference.
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s01_size_of_ref_capture`
+
 </details>
 
 ### Non-capturing closures coerce to fn pointers
@@ -108,12 +126,16 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s01_coerce_to_fn_pointer`
+
 ```rust
 let k = 3;
 let f: fn(i32) -> i32 = |x| x * k;
 // error[E0308]: mismatched types
 // note: closures can only be coerced to `fn` types if they do not capture any variables
 ```
+
+▶ Must fail with E0308: [snippets/s01_capturing_closure_not_fn_pointer.rs](snippets/s01_capturing_closure_not_fn_pointer.rs)
 
 ### Every closure has its own type
 
@@ -126,6 +148,8 @@ let fs = vec![move || x, move || x + 1];
 // note: no two closures, even if identical, have the same type
 // help: consider boxing your closure and/or using it as a trait object
 ```
+
+▶ Must fail with E0308: [snippets/s01_two_closures_two_types.rs](snippets/s01_two_closures_two_types.rs)
 
 **Quiz:** Predict: does this compile?
 
@@ -143,6 +167,8 @@ let total: i32 = fs.iter().map(|f| f()).sum();
 **A.** Yes, and `total` is 3
 
 Right. When the compiler needs a common type for two different closure types (array elements, `if` and `else` arms, `match` arms), it can coerce non-capturing closures to the shared fn pointer type `fn() -> i32`. The array has type `[fn() -> i32; 2]`.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s01_array_of_closures`
 
 </details>
 
@@ -185,6 +211,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s02_capture_modes`
+
 A capture is an ordinary borrow held inside the closure value, so it lasts until the closure's last use. While a mutably capturing closure is alive, the usual borrow errors apply. Which error you get depends on what you do to the captured variable:
 
 ```rust
@@ -195,6 +223,8 @@ println!("{n}");
 inc();
 ```
 
+▶ Must fail with E0502: [snippets/s02_read_while_mut_captured.rs](snippets/s02_read_while_mut_captured.rs)
+
 ```rust
 let mut n = 0;
 let mut add1 = || n += 1;
@@ -204,6 +234,8 @@ add1();
 add2();
 ```
 
+▶ Must fail with E0499: [snippets/s02_two_mut_captures.rs](snippets/s02_two_mut_captures.rs)
+
 ```rust
 let mut n = 0;
 let peek = || n + 1;
@@ -211,6 +243,8 @@ n = 5;
 // error[E0506]: cannot assign to `n` because it is borrowed
 println!("{}", peek());
 ```
+
+▶ Must fail with E0506: [snippets/s02_assign_while_captured.rs](snippets/s02_assign_while_captured.rs)
 
 A by-value capture moves the variable into the closure when the closure is created, not when it is called. Using the variable afterwards is E0382 even if the closure never runs:
 
@@ -221,6 +255,8 @@ println!("{v:?}");
 // error[E0382]: borrow of moved value: `v`
 consume();
 ```
+
+▶ Must fail with E0382: [snippets/s02_by_value_capture_at_creation.rs](snippets/s02_by_value_capture_at_creation.rs)
 
 ### Disjoint field capture (edition 2021 and later)
 
@@ -240,6 +276,8 @@ fn main() {
     assert_eq!(p.score, 10);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s02_disjoint_field_capture`
 
 The same program on edition 2018 fails with `` error[E0502]: cannot borrow `p.name` as immutable because it is also borrowed as mutable ``, because the closure captured all of `p`. The change can also move the point where captured fields are dropped, which is why `cargo fix --edition` uses the `rust_2021_incompatible_closure_captures` lint to insert `let _ = &p;` where whole-variable capture mattered.
 
@@ -273,6 +311,10 @@ fn main() {
 
 Right. You may not move a field out of a value whose type implements `Drop`, so the capture analysis does not capture `p.name` on its own; it widens the capture to the whole of `p`, by value. Then `p.score` is a use after move. Remove the `Drop` impl and the program compiles and prints `score 7`, then `hi ferris`.
 
+▶ Run the version without `Drop`: `cargo run -p advanced-04-closures-iterators --example quiz_s02_disjoint_capture_without_drop`
+
+▶ Must fail with E0382: [snippets/quiz_s02_drop_widens_capture.rs](snippets/quiz_s02_drop_widens_capture.rs)
+
 </details>
 
 **Quiz:** Predict: `r` is not declared `mut`. Does this compile?
@@ -295,6 +337,8 @@ assert_eq!(v, [1, 2, 2]);
 **A.** Yes
 
 Right. The closure needs to mutate `*r`, not `r` itself. It takes what the Reference calls a unique immutable borrow of `r`: it cannot reassign `r`, but nobody else may use `r` while the closure is alive, which is enough to reborrow `*r` mutably.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s02_unique_immutable_borrow`
 
 </details>
 
@@ -324,6 +368,8 @@ pub trait Fn<Args>: FnMut<Args> {
     fn call(&self, args: Args) -> Self::Output;
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s03_fn_traits_simplified`
 
 Every `Fn` is a `FnMut`, and every `FnMut` is a `FnOnce`. The receiver types say why: `call_once` consumes the closure struct, `call_mut` borrows it mutably, `call` borrows it shared.
 
@@ -365,6 +411,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s03_fn_trait_bounds`
+
 **Quiz:** Predict: which traits does `get` implement?
 
 ```rust
@@ -383,6 +431,8 @@ let get = move || x;
 
 Right. Returning `x` copies it, because `i32` is `Copy`; nothing is moved out of the closure's state and nothing is mutated, so it is `Fn`. With `let s = String::from("a"); move || s` the body moves the field out, and that closure is only `FnOnce`.
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s03_move_copy_is_fn`
+
 </details>
 
 ### The errors, and what they mean
@@ -398,6 +448,8 @@ let b = take();
 // note: closure cannot be invoked more than once because it moves the variable `s` out of its environment
 ```
 
+▶ Must fail with E0382: [snippets/s03_fnonce_called_twice.rs](snippets/s03_fnonce_called_twice.rs)
+
 Calling a `FnMut` closure needs `&mut` access to it, so the binding (or parameter) must be `mut`:
 
 ```rust
@@ -407,6 +459,8 @@ inc();
 // error[E0596]: cannot borrow `inc` as mutable, as it is not declared as mutable
 ```
 
+▶ Must fail with E0596: [snippets/s03_fnmut_binding_not_mut.rs](snippets/s03_fnmut_binding_not_mut.rs)
+
 ```rust
 fn call_twice<F: FnMut()>(f: F) {
     f();
@@ -414,6 +468,8 @@ fn call_twice<F: FnMut()>(f: F) {
     f();
 }
 ```
+
+▶ Must fail with E0596: [snippets/s03_fnmut_param_not_mut.rs](snippets/s03_fnmut_param_not_mut.rs)
 
 Passing a closure that is "too weak" for the bound is E0525, when the closure was created first and passed later:
 
@@ -430,6 +486,8 @@ fn main() {
     // error[E0525]: expected a closure that implements the `Fn` trait, but this closure only implements `FnMut`
 }
 ```
+
+▶ Must fail with E0525: [snippets/s03_closure_too_weak_for_bound.rs](snippets/s03_closure_too_weak_for_bound.rs)
 
 **Quiz:** Predict: the same closure, but written inline at the call. Which error do you get?
 
@@ -454,6 +512,8 @@ fn main() {
 **B.** E0594: cannot assign to `n`, as it is a captured variable in a `Fn` closure
 
 Right. When a closure is written where an `Fn` bound is expected, the compiler uses that bound to decide the closure's kind up front. The closure is then checked as an `Fn` closure, and the assignment inside it is the error. The equivalent for moving out is E0507, cannot move out of `s`, a captured variable in an `Fn` closure.
+
+▶ Must fail with E0594: [snippets/quiz_s03_inline_closure_at_fn_bound.rs](snippets/quiz_s03_inline_closure_at_fn_bound.rs)
 
 </details>
 
@@ -492,6 +552,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s03_choosing_bounds`
+
 > This is why std's `Option::unwrap_or_else` takes `FnOnce`, `Iterator::map` takes `FnMut`, and `thread::spawn` takes `FnOnce`: each takes the weakest bound its body allows.
 
 ### Pitfalls
@@ -519,6 +581,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s04_move_still_fn`
+
 After the move, the original variable is gone, and rustc suggests the usual fix:
 
 ```rust
@@ -529,6 +593,8 @@ println!("{s}");
 // help: consider cloning the value before moving it into the closure
 len();
 ```
+
+▶ Must fail with E0382: [snippets/s04_use_after_move_into_closure.rs](snippets/s04_use_after_move_into_closure.rs)
 
 **Quiz:** Predict: what does the last line print?
 
@@ -553,6 +619,8 @@ println!("outer n = {n}");
 **A.** `outer n = 0`
 
 Right. `i32` is `Copy`, so `move` copies `n` into the closure. The closure mutates its own field; the outer `n` never changes, and it stays usable because a copy is not a move.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s04_move_copies_counter`
 
 </details>
 
@@ -580,6 +648,8 @@ assert_eq!(len(), 5);
 
 Right. The body mentions `r`, not `s`, so `r` (a `&String`, which is `Copy`) is what gets moved. This is a handy trick: create references first, then `move` them, to pick per variable which ones are borrowed and which are owned.
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s04_move_a_reference`
+
 </details>
 
 ### Threads need owned, 'static captures
@@ -596,6 +666,8 @@ fn main() {
     h.join().unwrap();
 }
 ```
+
+▶ Must fail with E0373: [snippets/s04_thread_borrows_local.rs](snippets/s04_thread_borrows_local.rs)
 
 For shared data, clone a handle before each `move`, in a block, so the closure owns its own `Arc`:
 
@@ -616,6 +688,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s04_arc_clone_per_thread`
+
 If the threads end before the data does, `thread::scope` lifts the `'static` requirement and plain borrowing works:
 
 ```rust
@@ -631,6 +705,8 @@ fn main() {
     assert_eq!(v, [1, 2, 3, 6]);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s04_scoped_threads`
 
 The [concurrency deep dive](../06-concurrency/README.md) goes further into `Send`, `Sync` and scoped threads.
 
@@ -652,6 +728,8 @@ fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
     // error[E0373]: closure may outlive the current function, but it borrows `n`, which is owned by the current function
 }
 ```
+
+▶ Must fail with E0373: [snippets/s05_returned_closure_borrows.rs](snippets/s05_returned_closure_borrows.rs)
 
 ```rust
 fn make_adder(n: i32) -> impl Fn(i32) -> i32 {
@@ -676,6 +754,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s05_make_adder_and_counter`
+
 To keep different closures together, box them. A function item fits too, since functions implement the `Fn` traits:
 
 ```rust
@@ -694,6 +774,8 @@ fn main() {
     assert_eq!(results, [13, 9, 4]);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s05_boxed_closures`
 
 To store a single closure without boxing, make the struct generic. Note the parentheses needed to call a field:
 
@@ -716,6 +798,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s05_generic_closure_field`
+
 ### Function items, fn pointers and closures
 
 Each `fn` also has its own zero-sized type, the function item type. It becomes a pointer only when coerced to a `fn` pointer type. On a 64-bit target:
@@ -734,6 +818,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s05_fn_item_vs_pointer_size`
+
 So two functions with the same signature still have different types until you coerce them:
 
 ```rust
@@ -748,6 +834,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0308: [snippets/s05_fn_items_unique_types.rs](snippets/s05_fn_items_unique_types.rs)
+
 Zero-sized function items and non-capturing closures are why passing `add_one` or `|x| x + 1` to a generic `F: Fn` parameter costs nothing at runtime: the callee is known from the type and is usually inlined.
 
 Returning one of two capturing closures from an `if` fails, because `impl Trait` still means exactly one concrete type:
@@ -758,6 +846,8 @@ fn pick(double: bool, k: i32) -> impl Fn(i32) -> i32 {
     // error[E0308]: `if` and `else` have incompatible types
 }
 ```
+
+▶ Must fail with E0308: [snippets/s05_impl_fn_two_closures.rs](snippets/s05_impl_fn_two_closures.rs)
 
 rustc's own suggestion is to return `Box<dyn Fn(i32) -> i32>` and box both arms.
 
@@ -780,6 +870,8 @@ fn pick(double: bool) -> impl Fn(i32) -> i32 {
 
 Right. Just as with the array in section 1, the two non-capturing closures coerce to a common fn pointer type, so the hidden return type is `fn(i32) -> i32`. The cost is a call through a function pointer, which a direct closure type would not need (unless the optimizer sees through it).
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s05_non_capturing_arms`
+
 </details>
 
 ### Edition 2024: returned closures capture lifetimes automatically
@@ -797,6 +889,8 @@ fn main() {
     assert_eq!(get(), 3);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s05_edition_2024_capture`
 
 On edition 2021 the same function fails with `` error[E0700]: hidden type for `impl Fn() -> usize` captures lifetime that does not appear in bounds ``, and rustc suggests adding `+ use<'_>`. In 2024, use `+ use<..>` the other way round, to capture *fewer* parameters when you need to.
 
@@ -820,6 +914,8 @@ pub trait Iterator {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s06_iterator_trait_simplified`
+
 Adapters such as `map` and `filter` take `self` and return a new iterator struct that wraps the old one and the closure. Nothing runs until a consumer (`collect`, `sum`, `for_each`, `find`, a `for` loop) starts calling `next`. An unused adapter chain does nothing at all, and rustc warns:
 
 ```rust
@@ -829,7 +925,11 @@ v.iter().map(|x| x * 2);
 // note: iterators are lazy and do nothing unless consumed
 ```
 
+▶ Compiles with a warning: [snippets/s06_unused_adapter_warning.rs](snippets/s06_unused_adapter_warning.rs)
+
 If the closure returns `()`, as with `map(|x| println!("{x}"))`, you also get the `map_unit_fn` lint, which suggests `for_each`.
+
+▶ Compiles with a warning: [snippets/s06_map_unit_fn_warning.rs](snippets/s06_map_unit_fn_warning.rs)
 
 **Quiz:** Predict: what are the first three lines printed?
 
@@ -850,6 +950,8 @@ let out: Vec<i32> = [1, 2, 3]
 **A.** `map 1`, `filter 10`, `map 2`
 
 Right. `collect` pulls one item at a time through the whole chain: `filter` asks `map` for an item, `map` asks the array iterator, and the item flows back up. There is no intermediate collection between stages. `out` ends up as `[10, 30]`.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s06_pull_order`
 
 </details>
 
@@ -889,6 +991,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s06_for_loop_modes`
+
 `v.iter()`, `v.iter_mut()` and `v.into_iter()` are the method-call equivalents of `&v`, `&mut v` and `v`.
 
 ### The adapter toolbox
@@ -918,6 +1022,8 @@ fn main() {
     assert_eq!(sb, [0, 4, 8]);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s06_adapters_basic`
 
 ```rust
 fn main() {
@@ -956,6 +1062,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s06_adapters_more`
+
 ### by\_ref: consume part of an iterator, keep the rest
 
 Adapters take the iterator by value. `by_ref()` hands them `&mut I` instead (which is itself an iterator), so the original survives:
@@ -967,6 +1075,8 @@ let tail: Vec<i32> = it.collect();
 assert_eq!(first, [1, 2]);
 assert_eq!(tail, [3, 4, 5]);
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s06_by_ref`
 
 **Quiz:** Predict: what is `rest`?
 
@@ -986,6 +1096,8 @@ let rest: Vec<i32> = it.collect();
 **B.** `[4, 1]`
 
 Right. To find out that 3 fails the predicate, `take_while` has to pull it out of the underlying iterator, and it has nowhere to put it back. `small` is `[1, 2]`, the 3 is lost, and `rest` is `[4, 1]`. If you need the boundary element, use `peekable` with `next_if` or a manual loop.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s06_take_while_loses_boundary`
 
 </details>
 
@@ -1069,6 +1181,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s07_countdown`
+
 ### IntoIterator for your collection
 
 To make `for x in coll`, `for x in &coll` and `for x in &mut coll` all work, implement `IntoIterator` three times. Delegating to the inner `Vec`'s iterator types is the common case:
@@ -1115,6 +1229,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s07_into_iterator_playlist`
+
 ### Iterators without a struct
 
 For one-off iterators, a closure can be the state machine. `from_fn` calls a `FnMut() -> Option<T>`; `successors` computes each item from the previous one:
@@ -1141,6 +1257,8 @@ fn main() {
     assert_eq!(squares, [1, 4, 9, 16]);
 }
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s07_from_fn_successors`
 
 **Quiz:** Predict: this iterator is not fused. What is `b`?
 
@@ -1174,6 +1292,8 @@ fn main() {
 **C.** `(Some(1), None, None)`
 
 Right. `Iterator::next` may legally return `Some` again after `None`; the raw `Flicker` gives `(Some(1), None, Some(3))`. `fuse()` remembers the first `None` and returns `None` from then on. A `for` loop or `collect` stops at the first `None` anyway, so `Flicker` collects to `[1]`.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s07_fuse`
 
 </details>
 
@@ -1217,6 +1337,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s08_collect_targets`
+
 ### Collecting into Result and Option
 
 `Result<V, E>` implements `FromIterator<Result<A, E>>` whenever `V: FromIterator<A>`. It stops at the first `Err` and returns it; `Option` does the same with `None`.
@@ -1247,6 +1369,8 @@ println!("parsed = {parsed}");
 
 Right. Collecting into `Result` pulls items until the first `Err` (from `"x"`, the third item) and then stops pulling. Laziness means the remaining two strings are never parsed. `r` is `Err` with the message `invalid digit found in string`.
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s08_collect_result_stops_early`
+
 </details>
 
 ```rust
@@ -1261,6 +1385,8 @@ let total: Result<i32, _> = ["3", "4"].iter().map(|s| s.parse::<i32>()).sum();
 assert_eq!(total, Ok(7));
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s08_collect_result_option`
+
 ### sum and product need a target type
 
 `sum` is generic over its output (`S: Sum<Self::Item>`), so the compiler cannot guess it:
@@ -1273,6 +1399,8 @@ let total = v.iter().sum();
 println!("{total}");
 ```
 
+▶ Must fail with E0283: [snippets/s08_sum_needs_type.rs](snippets/s08_sum_needs_type.rs)
+
 ```rust
 let v = vec![1, 2, 3];
 let a: i32 = v.iter().sum();
@@ -1280,6 +1408,8 @@ let b = v.iter().sum::<i32>();
 let c: i64 = v.iter().map(|&x| x as i64).product();
 assert_eq!((a, b, c), (6, 6, 6));
 ```
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s08_sum_annotated`
 
 ### fold, try\_fold and reduce
 
@@ -1298,6 +1428,8 @@ assert_eq!(overflow, None);
 assert_eq!([3, 9, 4].into_iter().reduce(i32::max), Some(9));
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s08_fold_try_fold_reduce`
+
 ### Why iterator chains are fast
 
 Every adapter is a small generic struct: `Map<I, F>` holds the inner iterator and the closure. A chain is therefore one nested concrete type. You can make rustc show it by forcing a type error:
@@ -1309,6 +1441,8 @@ let () = (1..4).map(|x| x * k).filter(|x| *x > 2);
 // The note spells out the full type; with closure locations elided it reads
 // Filter<Map<std::ops::Range<{integer}>, {closure@...}>, {closure@...}>
 ```
+
+▶ Must fail with E0308: [snippets/s08_chain_type_in_error.rs](snippets/s08_chain_type_in_error.rs)
 
 Since every closure has its own type, each `next` call in the chain is statically dispatched and can be inlined. After monomorphization and inlining, a chain like `iter().map().filter().sum()` typically compiles to the same machine code as the hand-written loop, and slice iterators can avoid the bounds checks that indexing needs. The Book's chapter comparing loops and iterators makes the same point. Boxing an iterator as `Box<dyn Iterator>` gives that up in exchange for one nameable type.
 
@@ -1343,6 +1477,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p advanced-04-closures-iterators --example s08_async_closure`
+
 The [async deep dive](../07-async/README.md) covers real executors and pinning.
 
 ### Pitfalls
@@ -1355,11 +1491,13 @@ The [async deep dive](../07-async/README.md) covers real executors and pinning.
 
 ## Exercises
 
-Ordered from warm-up to harder. Try each in the Playground before opening the solution.
+Ordered from warm-up to harder. Work in [`src/exercises.rs`](src/exercises.rs), where each function or trait method is a `todo!()`, and check your work with `cargo test -p advanced-04-closures-iterators`. The reference solution is [`src/solutions.rs`](src/solutions.rs) (`cargo test -p advanced-04-closures-iterators --features solutions`), and the solution blocks below show the same code; the usage examples from the original solutions are now tests in [`tests/exercises.rs`](tests/exercises.rs).
 
 ### 1. Count matches [Level 1]
 
 Write `count_matches(items: &[T], pred: P) -> usize` that counts the items for which the predicate returns true. Choose the bound on `P` that accepts the most callers: it must work with `|&x| x > 6`, with a closure that pushes every item it sees into a `Vec`, and with a plain `fn`.
+
+The stub in `src/exercises.rs` already has the bound, because the tests could not compile without it. Change it to `Fn` and see which test stops compiling.
 
 <details>
 <summary>Hint</summary>
@@ -1372,7 +1510,11 @@ You call the predicate once per item, so `FnOnce` is out. Which of the remaining
 <summary>Show solution</summary>
 
 ```rust
-fn count_matches<T, P>(items: &[T], mut pred: P) -> usize
+/// Exercise 1: count the items for which `pred` returns true.
+///
+/// `FnMut` is the weakest bound that allows repeated calls: it accepts `Fn` closures,
+/// closures that mutate their captures, and function items.
+pub fn count_matches<T, P>(items: &[T], mut pred: P) -> usize
 where
     P: FnMut(&T) -> bool,
 {
@@ -1384,23 +1526,9 @@ where
     }
     n
 }
-
-fn is_odd(x: &i32) -> bool {
-    x % 2 == 1
-}
-
-fn main() {
-    let v = [3, 8, 12, 5, 20];
-    assert_eq!(count_matches(&v, |&x| x > 6), 3);
-
-    let mut seen = Vec::new();
-    assert_eq!(count_matches(&v, |&x| { seen.push(x); x % 2 == 0 }), 3);
-    assert_eq!(seen, v);
-
-    assert_eq!(count_matches(&v, is_odd), 2);
-    assert_eq!(v.iter().filter(|&&x| x > 6).count(), 3); // the std one-liner
-}
 ```
+
+▶ Checked by `cargo test -p advanced-04-closures-iterators --features solutions`: this is exercise 1 in [src/solutions.rs](src/solutions.rs).
 
 `FnMut` is the weakest bound that allows repeated calls: it accepts `Fn` closures, mutating closures and function items alike. `Fn` would reject the closure that records into `seen`.
 
@@ -1408,7 +1536,7 @@ fn main() {
 
 ### 2. A counter factory [Level 2]
 
-Write `make_counter(start: u32) -> impl FnMut() -> u32`. Each call returns the current value and then increments it, and two counters must not share state. Then use one with `std::iter::repeat_with` to build `[5, 6, 7]`.
+Write `make_counter(start: u32) -> impl FnMut() -> u32`. Each call returns the current value and then increments it, and two counters must not share state. Then use one with `std::iter::repeat_with` to build `[5, 6, 7]`: in the exercise file this is `counted(5, 3)`.
 
 <details>
 <summary>Hint</summary>
@@ -1421,7 +1549,8 @@ The state has to live inside the closure, which outlives the function call. What
 <summary>Show solution</summary>
 
 ```rust
-fn make_counter(start: u32) -> impl FnMut() -> u32 {
+/// Exercise 2: each call returns the current value, then increments it.
+pub fn make_counter(start: u32) -> impl FnMut() -> u32 {
     let mut next = start;
     move || {
         let current = next;
@@ -1430,18 +1559,16 @@ fn make_counter(start: u32) -> impl FnMut() -> u32 {
     }
 }
 
-fn main() {
-    let mut a = make_counter(0);
-    let mut b = make_counter(100);
-    assert_eq!(a(), 0);
-    assert_eq!(a(), 1);
-    assert_eq!(b(), 100); // separate state
-    assert_eq!(a(), 2);
-
-    let firsts: Vec<u32> = std::iter::repeat_with(make_counter(5)).take(3).collect();
-    assert_eq!(firsts, [5, 6, 7]);
+/// Exercise 2, second part: the first `n` values of a counter starting at `start`,
+/// built with `std::iter::repeat_with`.
+pub fn counted(start: u32, n: usize) -> Vec<u32> {
+    std::iter::repeat_with(make_counter(start))
+        .take(n)
+        .collect()
 }
 ```
+
+▶ Checked by `cargo test -p advanced-04-closures-iterators --features solutions`: this is exercise 2 in [src/solutions.rs](src/solutions.rs).
 
 `move` makes each closure own its own copy of `next`, and mutating it makes the closure `FnMut`, which is exactly what `repeat_with` asks for.
 
@@ -1449,7 +1576,7 @@ fn main() {
 
 ### 3. A Fibonacci iterator [Level 3]
 
-Implement a `Fib` iterator yielding 0, 1, 1, 2, 3, 5, ... as `u64`. It must end instead of panicking on overflow. Then compute the sum of the even Fibonacci numbers below 4,000,000 with adapters only.
+Implement a `Fib` iterator yielding 0, 1, 1, 2, 3, 5, ... as `u64`. It must end instead of panicking on overflow. Then compute the sum of the even Fibonacci numbers below 4,000,000 with adapters only: in the exercise file this is `even_fib_sum(4_000_000)`, and `fib()` creates the iterator.
 
 <details>
 <summary>Hint</summary>
@@ -1462,17 +1589,20 @@ Keep two fields, the current and next values. `checked_add` returns an `Option`,
 <summary>Show solution</summary>
 
 ```rust
-struct Fib {
+/// Exercise 3: the Fibonacci numbers 0, 1, 1, 2, 3, 5, ... as `u64`,
+/// ending (instead of overflowing) when the next value does not fit.
+pub struct Fib {
     curr: u64,
     next: u64,
 }
 
-fn fib() -> Fib {
+pub fn fib() -> Fib {
     Fib { curr: 0, next: 1 }
 }
 
 impl Iterator for Fib {
     type Item = u64;
+
     fn next(&mut self) -> Option<u64> {
         let out = self.curr;
         let new_next = self.curr.checked_add(self.next)?; // end instead of overflowing
@@ -1482,19 +1612,17 @@ impl Iterator for Fib {
     }
 }
 
-fn main() {
-    let first: Vec<u64> = fib().take(10).collect();
-    assert_eq!(first, [0, 1, 1, 2, 3, 5, 8, 13, 21, 34]);
-
-    let even_sum: u64 = fib()
-        .take_while(|&n| n < 4_000_000)
+/// Exercise 3, second part: the sum of the even Fibonacci numbers below `limit`,
+/// with adapters only.
+pub fn even_fib_sum(limit: u64) -> u64 {
+    fib()
+        .take_while(|&n| n < limit)
         .filter(|n| n % 2 == 0)
-        .sum();
-    assert_eq!(even_sum, 4_613_732);
-
-    assert!(fib().count() > 90); // finite: it stops before u64 overflows
+        .sum()
 }
 ```
+
+▶ Checked by `cargo test -p advanced-04-closures-iterators --features solutions`: this is exercise 3 in [src/solutions.rs](src/solutions.rs).
 
 Only `next` is required; `take_while`, `filter` and `sum` come from the trait. The `?` on `checked_add` turns overflow into the end of the sequence.
 
@@ -1515,7 +1643,8 @@ The trait needs `Iterator + Sized` as supertraits so that `every_nth` can take `
 <summary>Show solution</summary>
 
 ```rust
-struct EveryNth<I> {
+/// Exercise 4: yields the first item, then every `n`th item after it.
+pub struct EveryNth<I> {
     inner: I,
     n: usize,
     first: bool,
@@ -1523,6 +1652,7 @@ struct EveryNth<I> {
 
 impl<I: Iterator> Iterator for EveryNth<I> {
     type Item = I::Item;
+
     fn next(&mut self) -> Option<I::Item> {
         if self.first {
             self.first = false;
@@ -1533,24 +1663,23 @@ impl<I: Iterator> Iterator for EveryNth<I> {
     }
 }
 
-trait MyIterExt: Iterator + Sized {
+/// Exercise 4: an extension trait that adds `every_nth` to every iterator.
+pub trait MyIterExt: Iterator + Sized {
+    /// Panics if `n` is 0.
     fn every_nth(self, n: usize) -> EveryNth<Self> {
         assert!(n > 0, "n must be at least 1");
-        EveryNth { inner: self, n, first: true }
+        EveryNth {
+            inner: self,
+            n,
+            first: true,
+        }
     }
 }
 
 impl<I: Iterator> MyIterExt for I {} // blanket impl: every iterator gets the method
-
-fn main() {
-    assert_eq!((0..10).every_nth(3).collect::<Vec<_>>(), [0, 3, 6, 9]);
-    assert_eq!("abcdefg".chars().every_nth(2).collect::<String>(), "aceg");
-    assert_eq!((5..8).every_nth(1).collect::<Vec<_>>(), [5, 6, 7]);
-    assert!(std::iter::empty::<i32>().every_nth(4).next().is_none());
-    // same behaviour as std's step_by
-    assert_eq!((0..10).every_nth(3).collect::<Vec<_>>(), (0..10).step_by(3).collect::<Vec<_>>());
-}
 ```
+
+▶ Checked by `cargo test -p advanced-04-closures-iterators --features solutions`: this is exercise 4 in [src/solutions.rs](src/solutions.rs).
 
 This is the pattern std itself and crates like itertools use: a generic wrapper struct that implements `Iterator`, plus a trait with a provided method and a blanket impl, so the method shows up on every iterator once the trait is in scope (see the [traits deep dive](../02-traits-generics/README.md) for blanket impls).
 
@@ -1599,6 +1728,8 @@ println!("seen = {seen}");
 **B.** 5
 
 Right. `find` pulls items one at a time and stops at the first match, 25, which comes from the fifth item. The `map` closure has run exactly five times. The mutable borrow of `seen` ends when the chain is consumed, so printing it afterwards is fine.
+
+▶ Run: `cargo run -p advanced-04-closures-iterators --example quiz_s10_find_stops_early`
 
 </details>
 

@@ -1,0 +1,12 @@
+[package]
+name = "basics-00-overview"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Rust Basics"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-00-overview --features solutions
+solutions = []
+
+[dependencies]

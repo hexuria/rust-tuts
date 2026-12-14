@@ -1,0 +1,12 @@
+[package]
+name = "advanced-09-unsafe-ffi"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Unsafe Rust and FFI"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-09-unsafe-ffi --features solutions
+solutions = []
+
+[dependencies]

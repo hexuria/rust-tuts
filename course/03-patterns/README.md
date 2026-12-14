@@ -1,10 +1,19 @@
-*Interactive tutorial · 10 lessons*
+*Tutorial · 10 lessons*
 
 # Rust Design Patterns
 
 The third part of the series, after [Rust Basics](../01-basics/README.md) and [Advanced Rust](../02-advanced/README.md). You already know traits, closures, smart pointers and the borrow checker; this part is about putting them together into designs that hold up. Each lesson here gives you one idea, a code sample, a predict-what-happens quiz and an exercise. Each also links to a deep dive with 14 to 16 quizzes, four graded exercises and a cheat sheet.
 
 Every snippet was compiled with rustc 1.97 on the 2024 edition, using only the standard library. Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024) to experiment.
+
+## How to use this page
+
+Every code block on this page is real code in the [`00-overview`](00-overview/) crate (package `patterns-00-overview`), checked by the course checker:
+
+- Programs that run are in `00-overview/examples/`, named by lesson (`l01_...` to `l10_...`). Run one with the command under its block, for example `cargo run -p patterns-00-overview --example l01_1_newtype_meters_feet`.
+- Quiz programs that must fail to compile are in `00-overview/snippets/`, each with the error code it must produce. Compile one yourself with `rustc --edition 2024 <file>` to see the full message. Quizzes whose program runs are examples (`l04_2_quiz_...`, `l08_2_quiz_...`). Each quiz links its program inside the answer, so the link does not give the answer away.
+- The exercise solutions on this page are runnable examples too (`l01_3_solution_...`). The deep dives have graded exercises with tests.
+- `cargo xtask check course/03-patterns/00-overview` runs every example and checks every snippet against its expected output or error.
 
 **Sections:** [1 · Newtype](#l1) · [2 · Builder](#l2) · [3 · Typestate](#l3) · [4 · RAII and guards](#l4) · [5 · Strategy](#l5) · [6 · State machines](#l6) · [7 · Command and undo](#l7) · [8 · Observer](#l8) · [9 · Visitor](#l9) · [10 · Extension and sealed traits](#l10)
 
@@ -44,6 +53,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l01_1_newtype_meters_feet`
+
 **Quiz:** Both types wrap an `f64`. What happens?
 
 ```rust
@@ -66,6 +77,8 @@ fn main() {
 **B.** Compile error E0308: mismatched types, expected `Meters`, found `Feet`
 
 Right. Two newtypes over the same field type are unrelated types, and Rust never converts between them implicitly. That is the whole point: a unit mix-up becomes a type error.
+
+▶ Must fail with E0308: [00-overview/snippets/l01_2_quiz_newtypes_do_not_mix.rs](00-overview/snippets/l01_2_quiz_newtypes_do_not_mix.rs)
 
 </details>
 
@@ -94,6 +107,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l01_3_solution_non_empty`
 
 In a real crate the field stays private to the module, so `new` is the only way in and the check happens once, at the boundary.
 
@@ -138,6 +153,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l02_1_builder_request`
+
 **Quiz:** `Command`'s builder methods take and return `&mut Command`. What happens here?
 
 ```rust
@@ -159,6 +176,8 @@ fn main() {
 **C.** Compile error E0716: temporary value dropped while borrowed
 
 Right. `Command::new` creates a temporary, `arg` returns a reference into it, and the temporary is freed at the end of the `let`. Bind the `Command` first: `let mut cmd = Command::new("echo"); cmd.arg("hi");`. By-value builders do not have this problem.
+
+▶ Must fail with E0716: [00-overview/snippets/l02_2_quiz_command_temporary.rs](00-overview/snippets/l02_2_quiz_command_temporary.rs)
 
 </details>
 
@@ -192,6 +211,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l02_3_solution_pizza_builder`
 
 `?` converts the `&str` error into `String` through `From`. Lesson 3 shows how to move this runtime check to compile time.
 
@@ -227,6 +248,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l03_1_typestate_post`
+
 **Quiz:** What happens if you read the body of a draft?
 
 ```rust
@@ -253,6 +276,8 @@ fn main() {
 **B.** Compile error E0599: no method named `body` found for struct `Post<Draft>`
 
 Right. `body` is defined only in `impl Post<Published>`, so it does not exist on `Post<Draft>`, and rustc points out that it was found for `Post<Published>`. The invalid call never reaches run time.
+
+▶ Must fail with E0599: [00-overview/snippets/l03_2_quiz_draft_has_no_body.rs](00-overview/snippets/l03_2_quiz_draft_has_no_body.rs)
 
 </details>
 
@@ -290,6 +315,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l03_3_solution_connection`
+
 `close` consumes the connected value, so calling `c.send` after `c.close()` would be a use-after-move error.
 
 </details>
@@ -317,6 +344,8 @@ fn main() {
     println!("main ends");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l04_1_raii_drop_order`
 
 ```text
 inner scope ends
@@ -350,6 +379,8 @@ fn main() {
 **B.** `drop a`, `end`, `drop b`
 
 Right. `_` is not a binding, so the temporary is dropped at the end of its statement, while `_b` lives to the end of `main`. That is why `let _ = mutex.lock();` unlocks immediately, a classic guard bug.
+
+▶ Run: `cargo run -p patterns-00-overview --example l04_2_quiz_let_underscore_drops_now`
 
 </details>
 
@@ -387,6 +418,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l04_3_solution_active_guard`
 
 The guard borrows the counter, so the borrow checker also guarantees the counter outlives every guard.
 
@@ -436,6 +469,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l05_1_strategy_discount`
+
 **Quiz:** What happens when you put two capturing closures in one `Vec` without boxing?
 
 ```rust
@@ -456,6 +491,8 @@ fn main() {
 **B.** Compile error E0308: expected closure, found a different closure
 
 Right. Every closure has its own anonymous type, even when two look identical, and a `Vec` holds one type. Box them as `Box<dyn Fn(u32) -> u32>`. Closures that capture nothing would coerce to the function pointer type `fn(u32) -> u32` and compile, which is why this one captures `k`.
+
+▶ Must fail with E0308: [00-overview/snippets/l05_2_quiz_closures_in_one_vec.rs](00-overview/snippets/l05_2_quiz_closures_in_one_vec.rs)
 
 </details>
 
@@ -495,6 +532,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l05_3_solution_sort_by`
+
 `sort` and `sort_by_key` are stable, which is why `"pear"` stays ahead of `"kiwi"` on equal lengths. The closure in `Key` captures nothing, so it coerces to a `fn` pointer and the enum stays `Copy`.
 
 </details>
@@ -533,6 +572,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l06_1_state_door`
+
 **Quiz:** A helper was written before `Locked` existed. What happens now?
 
 ```rust
@@ -560,6 +601,8 @@ fn main() {
 **C.** Compile error E0004: non-exhaustive patterns, `&Door::Locked { .. }` not covered
 
 Right. Exhaustiveness checking turns "I added a state and forgot a case" into a compile error. That is why a catch-all `_` arm deserves suspicion in a state machine: it silences exactly this check.
+
+▶ Must fail with E0004: [00-overview/snippets/l06_2_quiz_non_exhaustive_match.rs](00-overview/snippets/l06_2_quiz_non_exhaustive_match.rs)
 
 </details>
 
@@ -596,6 +639,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l06_3_solution_turnstile`
 
 Every (state, event) pair is listed, so adding a third state or event would make the compiler point at this `match`.
 
@@ -640,6 +685,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l07_1_command_edit_undo`
+
 **Quiz:** Commands as boxed closures instead. What happens?
 
 ```rust
@@ -664,6 +711,8 @@ fn main() {
 **B.** Compile error E0499: cannot borrow `count` as mutable more than once at a time
 
 Right. Each closure holds a unique borrow of `count` for as long as it sits in the queue, and two unique borrows cannot coexist. Pass the receiver in as an argument (`Box<dyn Fn(&mut i32)>`) or use enum commands, which hold no borrows at all.
+
+▶ Must fail with E0499: [00-overview/snippets/l07_2_quiz_closure_queue.rs](00-overview/snippets/l07_2_quiz_closure_queue.rs)
 
 </details>
 
@@ -707,6 +756,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l07_3_solution_calc_undo`
 
 `std::mem::replace` stores the new value and hands back the old one, which is exactly the inverse `Set`.
 
@@ -758,6 +809,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l08_1_observer_bus`
+
 **Quiz:** A listener registers another listener while the list is being iterated. What happens?
 
 ```rust
@@ -783,6 +836,8 @@ fn main() {
 **B.** It prints `hi`, then panics with `RefCell already borrowed`
 
 Right. `RefCell` moves the borrow check to run time, so the clash between the loop's shared borrow and `borrow_mut` compiles and then panics. Re-entrancy (a listener that subscribes, unsubscribes or emits) is the main hazard of callback lists: queue the change until after the loop, or iterate over a snapshot.
+
+▶ Run: `cargo run -p patterns-00-overview --example l08_2_quiz_refcell_reentrancy`
 
 </details>
 
@@ -810,6 +865,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l08_3_solution_channel`
 
 Threads finish in any order, so the test sorts first. Forgetting `drop(tx)` is the channel version of a leaked observer: the program hangs instead of finishing.
 
@@ -860,6 +917,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l09_1_visitor_expr`
+
 **Quiz:** Why do the variants use `Box<Expr>`? What happens without it?
 
 ```rust
@@ -877,7 +936,9 @@ fn main() {}
 
 **B.** Compile error E0072: recursive type `Expr` has infinite size
 
-Right. An enum is as large as its largest variant, and a variant holding two `Expr`s directly would make that infinite. A `Box`, an `Rc` or an index into an arena adds the indirection, and rustc's help message suggests exactly that.
+Right. An enum is as large as its largest variant, and a variant holding two `Expr`s directly would make that infinite. A `Box`, an `Rc` or an index into an arena adds the indirection; rustc's help message suggests a `Box`, `Rc` or `&`.
+
+▶ Must fail with E0072: [00-overview/snippets/l09_2_quiz_recursive_enum.rs](00-overview/snippets/l09_2_quiz_recursive_enum.rs)
 
 </details>
 
@@ -915,6 +976,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l09_3_solution_depth_show`
 
 Each operation is one exhaustive `match`; if a variant is added later, the compiler lists every function that needs a new arm. A visitor pays off when most operations care about only a few node kinds.
 
@@ -959,6 +1022,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-00-overview --example l10_1_extension_sealed`
+
 **Quiz:** Code outside the `shape` module tries to implement the sealed trait. What happens?
 
 ```rust
@@ -986,6 +1051,8 @@ fn main() {
 **C.** Compile error E0277: the trait bound `Circle: Sealed` is not satisfied
 
 Right. `Shape` itself is public, but its supertrait `Sealed` sits in a private module, so nobody outside can write `impl Sealed for Circle`. rustc 1.97 even adds a note calling `Shape` a "sealed trait".
+
+▶ Must fail with E0277: [00-overview/snippets/l10_2_quiz_implement_sealed_trait.rs](00-overview/snippets/l10_2_quiz_implement_sealed_trait.rs)
 
 </details>
 
@@ -1019,6 +1086,8 @@ fn main() {
     println!("ok");
 }
 ```
+
+▶ Run: `cargo run -p patterns-00-overview --example l10_3_solution_iter_stats`
 
 Every method has a default body, so the blanket impl is empty. The `Sized` supertrait is needed because the methods take `self` by value.
 

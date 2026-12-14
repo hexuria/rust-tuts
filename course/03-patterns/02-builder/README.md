@@ -4,6 +4,17 @@
 
 Rust has no named arguments, no default arguments and no overloading, so any type with more than a handful of knobs needs some other way to be configured. The builder is the community's answer, and std uses it in several places. This page covers the two builder shapes (owned and borrowed) and the borrow-checker consequences of each, required versus optional fields, validation, setter ergonomics and their compile-time cost, the plain-struct alternative, the builders in std, fixture builders for tests, and the limits that the next page (typestate) removes. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is a Cargo package, `patterns-02-builder`, in this directory:
+
+- `examples/`: every code block that compiles is a runnable example, named after its section (`s02_owned_builder.rs`). Run one with `cargo run -p patterns-02-builder --example <name>`. Examples with deterministic output carry an `// expect-stdout:` block that the checker compares with the real output.
+- `snippets/`: every block that is meant to fail to compile (or to warn) is a standalone file whose header names the error code rustc must report. Try one with `rustc --edition 2024 snippets/<name>.rs`.
+- `src/exercises.rs`: the four exercises of section 9, with `todo!()` bodies. Run `cargo test -p patterns-02-builder`; reference solutions are in `src/solutions.rs` (`cargo test -p patterns-02-builder --features solutions`).
+- `cargo xtask check course/03-patterns/02-builder` (from the repository root) checks all of the above.
+
+Each code block is followed by a ▶ line naming the file behind it. For quizzes, that line sits inside the answer so it does not give the answer away.
+
 **Sections:** [1 · Why builders](#s1) · [2 · Owned vs borrowed](#s2) · [3 · Required, optional, validation](#s3) · [4 · Ergonomic setters](#s4) · [5 · Config structs + Default](#s5) · [6 · Builders in std](#s6) · [7 · Fixtures and reuse](#s7) · [8 · Limits and typestate preview](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -49,6 +60,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s01_telescoping_constructors`
+
 ```text
 https://example.com None 3 false
 ```
@@ -77,6 +90,8 @@ fn main() {
 **B.** It prints `Editor: 600x800 resizable=true decorated=false`
 
 Right. Both pairs have the same type, so swapping them type-checks. A builder (`.size(800, 600).resizable(false)`) or a newtype per argument (previous page) makes the call site say what it means.
+
+▶ Run: `cargo run -p patterns-02-builder --example s01_quiz_swapped_positional_args`
 
 </details>
 
@@ -114,6 +129,8 @@ fn main() {}
 **B.** No, error E0592: duplicate definitions with name `new`
 
 Right. Inherent associated items share one namespace per type. Overloading in Rust only exists through traits (a generic parameter bounded by a trait), which is what `impl Into<String>` setters exploit in section 4.
+
+▶ Must fail with E0592: [snippets/s01_quiz_no_overloading.rs](snippets/s01_quiz_no_overloading.rs)
 
 </details>
 
@@ -195,6 +212,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s02_owned_builder`
+
 ```text
 2 headers, retries=3, timeout=Some(5s)
 [("X-A", "1"), ("X-B", "2")]
@@ -231,6 +250,8 @@ fn main() {
 **C.** Compile error E0382: use of moved value `b`
 
 Right. `b.retries(3)` moves `b` into the method and drops the returned builder. Using `b` afterwards is a use after move. rustc even adds a note that `Builder::retries` takes ownership of the receiver. The fix is `let b = b.retries(3);`.
+
+▶ Must fail with E0382: [snippets/s02_quiz_forgot_reassign.rs](snippets/s02_quiz_forgot_reassign.rs)
 
 </details>
 
@@ -293,6 +314,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s02_borrowed_builder`
+
 ```text
 [("Accept", "*/*")]
 3 None
@@ -316,6 +339,8 @@ fn main() {
     println!("{} {}", b.headers.len(), b.retries);
 }
 ```
+
+▶ Must fail with E0716: [snippets/s02_borrowed_chain_temporary.rs](snippets/s02_borrowed_chain_temporary.rs)
 
 ```text
 error[E0716]: temporary value dropped while borrowed
@@ -365,6 +390,8 @@ fn main() {
 
 Right. The temporary lives until the end of the full statement, and `build(&self)` returns an owned `Request` that borrows nothing, so nothing outlives the temporary. This is why `Command::new("ls").arg("-l").output()` works in one line.
 
+▶ Run: `cargo run -p patterns-02-builder --example s02_quiz_borrowed_one_statement`
+
 </details>
 
 ### The `Copy` trap and `#[must_use]`
@@ -402,6 +429,8 @@ fn main() {
 
 Right. `o.verbose(true)` copies `o`, sets the flag on the copy and drops it. No error, no warning. Either do not derive `Copy` on builders, or mark the setters `#[must_use]`.
 
+▶ Run: `cargo run -p patterns-02-builder --example s02_quiz_copy_builder_silent`
+
 </details>
 
 Putting `#[must_use]` on owned setters turns the silent bug into a warning. Many crates put it on the builder type itself instead (`#[must_use]` on a struct makes rustc warn whenever a value of that type is discarded, whichever function produced it):
@@ -421,6 +450,8 @@ fn main() {
     println!("{o:?}");
 }
 ```
+
+▶ Compiles with a warning: [snippets/s02_must_use_setter.rs](snippets/s02_must_use_setter.rs)
 
 ```text
 warning: unused return value of `Opts::verbose` that must be used
@@ -539,6 +570,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s03_validating_build`
+
 ```text
 https://example.com 1s 2
 30s 0
@@ -592,6 +625,8 @@ fn main() {
 **A.** `Ok(("https://a", 30s, 0))` then `Ok(("https://b", 2s, 0))`
 
 Right. `retries(0)` is set but not greater than zero, so the rule does not fire and the default timeout applies. For `b`, the last setter call wins: retries ends up 0 and the explicit 2s timeout is kept. Builders are "last write wins" unless you design them otherwise.
+
+▶ Run: `cargo run -p patterns-02-builder --example s03_quiz_last_write_wins`
 
 </details>
 
@@ -675,6 +710,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s04_into_setters`
+
 ```text
 Job { name: "backup", args: ["-v", "--fast"], workdir: Some("/srv"), nice: None }
 Job { name: "cleanup", args: ["--all"], workdir: Some("/tmp"), nice: Some(5) }
@@ -715,6 +752,8 @@ fn main() {
 
 Right. `Into<String>` comes from the `From` impls on `String`, and there is none for integers (conversion to text is `ToString`, a different trait). rustc helpfully lists the `From` impls that do exist, including `From<char>`.
 
+▶ Must fail with E0277: [snippets/s04_quiz_into_string_from_int.rs](snippets/s04_quiz_into_string_from_int.rs)
+
 </details>
 
 **Quiz:** The `args` setter from `JobBuilder` (generic over `I: IntoIterator<Item = S>, S: Into<String>`). What happens on `.args([])`?
@@ -749,7 +788,9 @@ fn main() {
 
 **B.** Error E0283: type annotations needed
 
-Right. An empty array literal has an unknown element type, and many types implement `Into<String>`, so `S` cannot be inferred. Callers have to write `.args::<[&str; 0], &str>([])` or `.args(Vec::<String>::new())`. Generic setters trade a little inference robustness for convenience.
+Right. An empty array literal has an unknown element type, and many types implement `Into<String>`, so `S` cannot be inferred (rustc reports it as the type parameter `I`, since `I` is `[S; 0]`). Callers have to write `.args::<[&str; 0], &str>([])` or `.args(Vec::<String>::new())`. Generic setters trade a little inference robustness for convenience.
+
+▶ Must fail with E0283: [snippets/s04_quiz_empty_array_inference.rs](snippets/s04_quiz_empty_array_inference.rs)
 
 </details>
 
@@ -796,6 +837,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s04_thin_generic_shim`
+
 ```text
 ["/etc", "/usr"]
 /usr/local/bin (4 components)
@@ -840,6 +883,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s05_config_struct_default`
+
 ```text
 ServerConfig { host: "127.0.0.1", port: 8080, workers: 4, tls: false }
 ServerConfig { host: "0.0.0.0", port: 8080, workers: 16, tls: true }
@@ -874,6 +919,8 @@ fn main() {
 
 Right. Struct update moves only the fields it takes from the base. `host` (a `String`) is moved into `staging`, while `port` was given explicitly and `prod.port` is `Copy` anyway, so the first line is fine. Write `..prod.clone()` to keep `prod` whole.
 
+▶ Must fail with E0382: [snippets/s05_quiz_struct_update_moves.rs](snippets/s05_quiz_struct_update_moves.rs)
+
 </details>
 
 **Quiz:** Every field is given explicitly. Is `Default::default()` still called?
@@ -906,6 +953,8 @@ fn main() {
 
 Right. The base is an ordinary expression and is always evaluated in full, then the unused fields are dropped. rustc accepts the redundant update (Clippy's `needless_update` lint flags it). If `default()` is expensive, opens files or allocates a lot, every struct literal that uses it pays for that.
 
+▶ Run: `cargo run -p patterns-02-builder --example s05_quiz_base_always_evaluated`
+
 </details>
 
 ### The `#[non_exhaustive]` interaction
@@ -930,6 +979,8 @@ fn main() {
     println!("{cfg:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-02-builder --example s05_non_exhaustive_default_then_mutate`
 
 ```text
 Config { port: 80, verbose: true }
@@ -980,6 +1031,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s06_command`
+
 ```text
 "git"
 ["log", "--oneline", "-n", "5", "--no-color"]
@@ -1019,6 +1072,8 @@ fn main() {
 
 Right: `build`, `--release`, `--features`, `a,b`. The program name is not an argument (`get_program` returns it separately), and `"a,b"` is a single argument because `Command` never splits strings the way a shell does.
 
+▶ Run: `cargo run -p patterns-02-builder --example s06_quiz_command_arg_count`
+
 </details>
 
 ### `std::thread::Builder`: owned, consumed by `spawn`
@@ -1037,6 +1092,8 @@ fn main() {
     println!("{:?}", handle.join().unwrap());
 }
 ```
+
+▶ Run: `cargo run -p patterns-02-builder --example s06_thread_builder`
 
 ```text
 Some("worker-1")
@@ -1068,6 +1125,8 @@ fn main() {
 **A.** `Some("main") None Some("io")`
 
 Right. The runtime names the main thread `"main"`. A thread from `thread::spawn` has no name (panic messages show it as `<unnamed>`). Naming is only available through the builder, which is a good reason to use it for long-lived workers.
+
+▶ Run: `cargo run -p patterns-02-builder --example s06_quiz_thread_names`
 
 </details>
 
@@ -1103,6 +1162,8 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s06_open_options`
+
 ```text
 first
 second
@@ -1134,6 +1195,8 @@ fn main() {
     println!("{:?}", Secret { user: "bo".into(), token: None });
 }
 ```
+
+▶ Run: `cargo run -p patterns-02-builder --example s06_debug_struct`
 
 ```text
 Secret { user: "ana", token: "<redacted>" }
@@ -1204,6 +1267,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s07_user_fixture`
+
 ```text
 10 bob@example.test Admin
 11 carol@example.test Admin
@@ -1261,6 +1326,8 @@ fn main() {
 
 Right. The first `build` consumes `f`. `Clone` is never implicit in Rust. Write `f.clone().build(1)`, or change the terminal to `build(&self, ..)` if reuse is the common case.
 
+▶ Must fail with E0382: [snippets/s07_quiz_build_self_consumes.rs](snippets/s07_quiz_build_self_consumes.rs)
+
 </details>
 
 <a id="s8"></a>
@@ -1299,6 +1366,8 @@ fn main() {
     println!("{db:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-02-builder --example s08_required_setter_runtime_check` (panics on purpose)
 
 ```text
 thread 'main' (12345) panicked at src/main.rs:24:61:
@@ -1367,6 +1436,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-02-builder --example s08_typestate_builder_preview`
+
 ```text
 Request { url: "https://example.com", retries: 3 }
 ```
@@ -1407,6 +1478,8 @@ fn main() {
 
 Right. `build` is defined only in `impl RequestBuilder<HasUrl>`, so it does not exist on `RequestBuilder<NoUrl>`. rustc even adds "the method was found for `RequestBuilder<HasUrl>`". The runtime check from earlier in this section became a compile-time one.
 
+▶ Must fail with E0599: [snippets/s08_quiz_typestate_missing_url.rs](snippets/s08_quiz_typestate_missing_url.rs)
+
 </details>
 
 The costs: one type parameter per required field (or a cleverer encoding), setters that must rebuild the struct to change its type, and harder-to-read error messages. The [Typestate](../03-typestate/README.md) deep dive goes through these encodings and their trade-offs in depth, including when the extra types are worth it.
@@ -1422,9 +1495,11 @@ The costs: one type parameter per required field (or a cleverer encoding), sette
 
 ## Exercises
 
+The four exercises are real code in this crate. Work in [src/exercises.rs](src/exercises.rs): each exercise is a module there (`pizza`, `query`, `retry`, `fixture`) with the types and signatures given and `todo!()` bodies. Check your work with `cargo test -p patterns-02-builder`. The reference solutions are in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-02-builder --features solutions` runs the same tests against them. The solutions shown below are those modules; the scenarios that used to be their `main` functions are now tests in [tests/exercises.rs](tests/exercises.rs).
+
 ### 1. Kill the telescoping constructors [Level 1]
 
-A `Pizza` has a required `size` (an enum `Size { Small, Large }`), a list of toppings (default empty) and an `extra_cheese` flag (default false). Write an owned `PizzaBuilder` with `new(size)`, `topping(&str)` (appends), `extra_cheese()` and `build(self) -> Pizza`. Add one topping conditionally in an `if`.
+A `Pizza` has a required `size` (an enum `Size { Small, Large }`), a list of toppings (default empty) and an `extra_cheese` flag (default false). Write an owned `PizzaBuilder` with `new(size)`, `topping(&str)` (appends), `extra_cheese()` and `build(self) -> Pizza`. The tests add one topping conditionally in an `if`.
 
 <details>
 <summary>Hint</summary>
@@ -1437,48 +1512,62 @@ Owned setters: `fn topping(mut self, t: &str) -> Self`. For the conditional, bin
 <summary>Show solution</summary>
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Size { Small, Large }
-
-#[derive(Debug, PartialEq)]
-struct Pizza { size: Size, toppings: Vec<String>, extra_cheese: bool }
-
-#[must_use]
-struct PizzaBuilder { size: Size, toppings: Vec<String>, extra_cheese: bool }
-
-impl PizzaBuilder {
-    fn new(size: Size) -> Self {
-        PizzaBuilder { size, toppings: Vec::new(), extra_cheese: false }
+/// Exercise 1 [Level 1]: kill the telescoping constructors.
+pub mod pizza {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum Size {
+        Small,
+        Large,
     }
-    fn topping(mut self, t: &str) -> Self {
-        self.toppings.push(t.to_string());
-        self
-    }
-    fn extra_cheese(mut self) -> Self {
-        self.extra_cheese = true;
-        self
-    }
-    fn build(self) -> Pizza {
-        Pizza { size: self.size, toppings: self.toppings, extra_cheese: self.extra_cheese }
-    }
-}
 
-fn main() {
-    let plain = PizzaBuilder::new(Size::Small).build();
-    assert_eq!(plain, Pizza { size: Size::Small, toppings: vec![], extra_cheese: false });
-
-    let hungry = true;
-    let mut b = PizzaBuilder::new(Size::Large).topping("mushroom");
-    if hungry {
-        b = b.topping("olive");
+    #[derive(Debug, PartialEq)]
+    pub struct Pizza {
+        pub size: Size,
+        pub toppings: Vec<String>,
+        pub extra_cheese: bool,
     }
-    let p = b.extra_cheese().build();
-    assert_eq!(p.size, Size::Large);
-    assert_eq!(p.toppings, ["mushroom", "olive"]);
-    assert!(p.extra_cheese);
-    println!("ok");
+
+    /// Owned builder: the required size goes into `new`, the rest has defaults
+    /// (no toppings, no extra cheese).
+    #[must_use]
+    pub struct PizzaBuilder {
+        size: Size,
+        toppings: Vec<String>,
+        extra_cheese: bool,
+    }
+
+    impl PizzaBuilder {
+        pub fn new(size: Size) -> Self {
+            PizzaBuilder {
+                size,
+                toppings: Vec::new(),
+                extra_cheese: false,
+            }
+        }
+
+        /// Appends a topping.
+        pub fn topping(mut self, t: &str) -> Self {
+            self.toppings.push(t.to_string());
+            self
+        }
+
+        pub fn extra_cheese(mut self) -> Self {
+            self.extra_cheese = true;
+            self
+        }
+
+        pub fn build(self) -> Pizza {
+            Pizza {
+                size: self.size,
+                toppings: self.toppings,
+                extra_cheese: self.extra_cheese,
+            }
+        }
+    }
 }
 ```
+
+▶ Checked by `cargo test -p patterns-02-builder --features solutions`: this is module `pizza` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 The required size cannot be forgotten because it is a constructor argument, and every optional input has a name at the call site. `#[must_use]` on the builder type makes a discarded setter result a warning.
 
@@ -1486,7 +1575,7 @@ The required size cannot be forgotten because it is a constructor argument, and 
 
 ### 2. A reusable borrowed query builder [Level 2]
 
-Write a borrowed `QueryBuilder` for a tiny SQL-like string. `QueryBuilder::new(table)`, `filter(&mut self, cond: impl Into<String>) -> &mut Self` (conditions are joined with `AND`), `limit(&mut self, n: usize) -> &mut Self`, and `build(&self) -> String`. Add filters in a loop from a list of optional search criteria, then build twice: once without and once with a limit, from the same builder.
+Write a borrowed `QueryBuilder` for a tiny SQL-like string. `QueryBuilder::new(table)`, `filter(&mut self, cond: impl Into<String>) -> &mut Self` (conditions are joined with `AND`), `limit(&mut self, n: usize) -> &mut Self`, and `build(&self) -> String`. The tests add filters in a loop from a list of optional search criteria, then build twice from the same builder: once without and once with a limit.
 
 <details>
 <summary>Hint</summary>
@@ -1499,62 +1588,53 @@ Store `filters: Vec<String>` and `limit: Option<usize>`. In `build`, push `" WHE
 <summary>Show solution</summary>
 
 ```rust
-struct QueryBuilder {
-    table: String,
-    filters: Vec<String>,
-    limit: Option<usize>,
-}
+/// Exercise 2 [Level 2]: a reusable borrowed query builder.
+pub mod query {
+    /// Borrowed builder: setters take `&mut self`, and `build(&self)` leaves the
+    /// builder intact so it can produce several variants.
+    pub struct QueryBuilder {
+        table: String,
+        filters: Vec<String>,
+        limit: Option<usize>,
+    }
 
-impl QueryBuilder {
-    fn new(table: impl Into<String>) -> Self {
-        QueryBuilder { table: table.into(), filters: Vec::new(), limit: None }
-    }
-    fn filter(&mut self, cond: impl Into<String>) -> &mut Self {
-        self.filters.push(cond.into());
-        self
-    }
-    fn limit(&mut self, n: usize) -> &mut Self {
-        self.limit = Some(n);
-        self
-    }
-    fn build(&self) -> String {
-        let mut q = format!("SELECT * FROM {}", self.table);
-        if !self.filters.is_empty() {
-            q.push_str(" WHERE ");
-            q.push_str(&self.filters.join(" AND "));
+    impl QueryBuilder {
+        pub fn new(table: impl Into<String>) -> Self {
+            QueryBuilder {
+                table: table.into(),
+                filters: Vec::new(),
+                limit: None,
+            }
         }
-        if let Some(n) = self.limit {
-            q.push_str(&format!(" LIMIT {n}"));
+
+        /// Adds a condition; conditions are joined with `AND`.
+        pub fn filter(&mut self, cond: impl Into<String>) -> &mut Self {
+            self.filters.push(cond.into());
+            self
         }
-        q
+
+        pub fn limit(&mut self, n: usize) -> &mut Self {
+            self.limit = Some(n);
+            self
+        }
+
+        /// `SELECT * FROM <table>[ WHERE a AND b ...][ LIMIT n]`.
+        pub fn build(&self) -> String {
+            let mut q = format!("SELECT * FROM {}", self.table);
+            if !self.filters.is_empty() {
+                q.push_str(" WHERE ");
+                q.push_str(&self.filters.join(" AND "));
+            }
+            if let Some(n) = self.limit {
+                q.push_str(&format!(" LIMIT {n}"));
+            }
+            q
+        }
     }
-}
-
-fn main() {
-    assert_eq!(QueryBuilder::new("users").build(), "SELECT * FROM users");
-
-    let name: Option<&str> = Some("ana");
-    let min_age: Option<u32> = None;
-    let country: Option<&str> = Some("PH");
-
-    let mut q = QueryBuilder::new("users");
-    q.filter("active = true");
-    let criteria = [
-        name.map(|n| format!("name = '{n}'")),
-        min_age.map(|a| format!("age >= {a}")),
-        country.map(|c| format!("country = '{c}'")),
-    ];
-    for c in criteria.into_iter().flatten() {
-        q.filter(c);
-    }
-
-    let all = q.build();
-    let page = q.limit(10).build();
-    assert_eq!(all, "SELECT * FROM users WHERE active = true AND name = 'ana' AND country = 'PH'");
-    assert_eq!(page, format!("{all} LIMIT 10"));
-    println!("ok");
 }
 ```
+
+▶ Checked by `cargo test -p patterns-02-builder --features solutions`: this is module `query` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 The borrowed shape makes the loop natural (no reassignment), and `build(&self)` leaves the builder intact so it can produce a second variant. (A real query builder would use bound parameters rather than string formatting.)
 
@@ -1562,7 +1642,7 @@ The borrowed shape makes the loop natural (no reassignment), and `build(&self)` 
 
 ### 3. A validating builder with ergonomic setters [Level 3]
 
-Build a `RetryPolicy { name: String, max_attempts: u32, base_delay_ms: u64, max_delay_ms: u64, retry_on: Vec<u16> }`. The owned builder takes `new(name: impl Into<String>)`, has setters for the numbers and `retry_on(impl IntoIterator<Item = u16>)`, and `build(self) -> Result<RetryPolicy, PolicyError>`. Defaults: 3 attempts, 100 ms base, 10 000 ms max, retry on 503. Errors: `ZeroAttempts`, `DelayOrder { base, max }` when base > max, and `EmptyName`. Implement `Display` and `std::error::Error` for the error.
+Build a `RetryPolicy { name: String, max_attempts: u32, base_delay_ms: u64, max_delay_ms: u64, retry_on: Vec<u16> }`. The owned builder takes `new(name: impl Into<String>)`, has setters for the numbers and `retry_on(impl IntoIterator<Item = u16>)`, and `build(self) -> Result<RetryPolicy, PolicyError>`. Defaults: 3 attempts, 100 ms base, 10 000 ms max, retry on 503. Errors: `ZeroAttempts`, `DelayOrder { base, max }` when base > max, and `EmptyName` (also for an all-whitespace name), checked in the order name, attempts, delays. Implement `Display` and `std::error::Error` for the error.
 
 <details>
 <summary>Hint</summary>
@@ -1575,108 +1655,108 @@ Keep optional fields as `Option` in the builder and resolve them with `unwrap_or
 <summary>Show solution</summary>
 
 ```rust
-use std::fmt;
+/// Exercise 3 [Level 3]: a validating builder with ergonomic setters.
+pub mod retry {
+    use std::fmt;
 
-#[derive(Debug, PartialEq)]
-struct RetryPolicy {
-    name: String,
-    max_attempts: u32,
-    base_delay_ms: u64,
-    max_delay_ms: u64,
-    retry_on: Vec<u16>,
-}
+    #[derive(Debug, PartialEq)]
+    pub struct RetryPolicy {
+        pub name: String,
+        pub max_attempts: u32,
+        pub base_delay_ms: u64,
+        pub max_delay_ms: u64,
+        pub retry_on: Vec<u16>,
+    }
 
-#[derive(Debug, PartialEq)]
-enum PolicyError {
-    EmptyName,
-    ZeroAttempts,
-    DelayOrder { base: u64, max: u64 },
-}
+    #[derive(Debug, PartialEq)]
+    pub enum PolicyError {
+        EmptyName,
+        ZeroAttempts,
+        DelayOrder { base: u64, max: u64 },
+    }
 
-impl fmt::Display for PolicyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PolicyError::EmptyName => write!(f, "policy name must not be empty"),
-            PolicyError::ZeroAttempts => write!(f, "max_attempts must be at least 1"),
-            PolicyError::DelayOrder { base, max } => write!(f, "base delay {base}ms exceeds max delay {max}ms"),
+    impl fmt::Display for PolicyError {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                PolicyError::EmptyName => write!(f, "policy name must not be empty"),
+                PolicyError::ZeroAttempts => write!(f, "max_attempts must be at least 1"),
+                PolicyError::DelayOrder { base, max } => {
+                    write!(f, "base delay {base}ms exceeds max delay {max}ms")
+                }
+            }
         }
     }
-}
 
-impl std::error::Error for PolicyError {}
+    impl std::error::Error for PolicyError {}
 
-#[derive(Debug, Clone, Default)]
-#[must_use]
-struct RetryPolicyBuilder {
-    name: String,
-    max_attempts: Option<u32>,
-    base_delay_ms: Option<u64>,
-    max_delay_ms: Option<u64>,
-    retry_on: Option<Vec<u16>>,
-}
-
-impl RetryPolicyBuilder {
-    fn new(name: impl Into<String>) -> Self {
-        RetryPolicyBuilder { name: name.into(), ..Default::default() }
+    /// Defaults: 3 attempts, 100 ms base delay, 10 000 ms max delay, retry on
+    /// 503. `build` checks, in order: empty (or all-whitespace) name, zero
+    /// attempts, base delay greater than max delay (on the effective values).
+    #[derive(Debug, Clone, Default)]
+    #[must_use]
+    pub struct RetryPolicyBuilder {
+        name: String,
+        max_attempts: Option<u32>,
+        base_delay_ms: Option<u64>,
+        max_delay_ms: Option<u64>,
+        retry_on: Option<Vec<u16>>,
     }
-    fn max_attempts(mut self, n: u32) -> Self { self.max_attempts = Some(n); self }
-    fn base_delay_ms(mut self, ms: u64) -> Self { self.base_delay_ms = Some(ms); self }
-    fn max_delay_ms(mut self, ms: u64) -> Self { self.max_delay_ms = Some(ms); self }
-    fn retry_on(mut self, codes: impl IntoIterator<Item = u16>) -> Self {
-        self.retry_on = Some(codes.into_iter().collect());
-        self
+
+    impl RetryPolicyBuilder {
+        pub fn new(name: impl Into<String>) -> Self {
+            RetryPolicyBuilder {
+                name: name.into(),
+                ..Default::default()
+            }
+        }
+
+        pub fn max_attempts(mut self, n: u32) -> Self {
+            self.max_attempts = Some(n);
+            self
+        }
+
+        pub fn base_delay_ms(mut self, ms: u64) -> Self {
+            self.base_delay_ms = Some(ms);
+            self
+        }
+
+        pub fn max_delay_ms(mut self, ms: u64) -> Self {
+            self.max_delay_ms = Some(ms);
+            self
+        }
+
+        /// Replaces the list of status codes to retry on.
+        pub fn retry_on(mut self, codes: impl IntoIterator<Item = u16>) -> Self {
+            self.retry_on = Some(codes.into_iter().collect());
+            self
+        }
+
+        pub fn build(self) -> Result<RetryPolicy, PolicyError> {
+            if self.name.trim().is_empty() {
+                return Err(PolicyError::EmptyName);
+            }
+            let max_attempts = self.max_attempts.unwrap_or(3);
+            let base = self.base_delay_ms.unwrap_or(100);
+            let max = self.max_delay_ms.unwrap_or(10_000);
+            if max_attempts == 0 {
+                return Err(PolicyError::ZeroAttempts);
+            }
+            if base > max {
+                return Err(PolicyError::DelayOrder { base, max });
+            }
+            Ok(RetryPolicy {
+                name: self.name,
+                max_attempts,
+                base_delay_ms: base,
+                max_delay_ms: max,
+                retry_on: self.retry_on.unwrap_or_else(|| vec![503]),
+            })
+        }
     }
-    fn build(self) -> Result<RetryPolicy, PolicyError> {
-        if self.name.trim().is_empty() {
-            return Err(PolicyError::EmptyName);
-        }
-        let max_attempts = self.max_attempts.unwrap_or(3);
-        let base = self.base_delay_ms.unwrap_or(100);
-        let max = self.max_delay_ms.unwrap_or(10_000);
-        if max_attempts == 0 {
-            return Err(PolicyError::ZeroAttempts);
-        }
-        if base > max {
-            return Err(PolicyError::DelayOrder { base, max });
-        }
-        Ok(RetryPolicy {
-            name: self.name,
-            max_attempts,
-            base_delay_ms: base,
-            max_delay_ms: max,
-            retry_on: self.retry_on.unwrap_or_else(|| vec![503]),
-        })
-    }
-}
-
-fn main() {
-    let d = RetryPolicyBuilder::new("default").build().unwrap();
-    assert_eq!(d, RetryPolicy {
-        name: "default".into(), max_attempts: 3, base_delay_ms: 100, max_delay_ms: 10_000, retry_on: vec![503],
-    });
-
-    let codes = vec![429, 502, 503];
-    let p = RetryPolicyBuilder::new(String::from("api"))
-        .max_attempts(5)
-        .retry_on(codes.iter().copied())
-        .build()
-        .unwrap();
-    assert_eq!(p.retry_on, [429, 502, 503]);
-    assert_eq!(p.max_attempts, 5);
-
-    assert_eq!(RetryPolicyBuilder::new("  ").build(), Err(PolicyError::EmptyName));
-    assert_eq!(RetryPolicyBuilder::new("x").max_attempts(0).build(), Err(PolicyError::ZeroAttempts));
-    let e = RetryPolicyBuilder::new("x").base_delay_ms(20_000).build().unwrap_err();
-    assert_eq!(e, PolicyError::DelayOrder { base: 20_000, max: 10_000 });
-    assert_eq!(e.to_string(), "base delay 20000ms exceeds max delay 10000ms");
-
-    // Box<dyn Error> works thanks to the Error impl.
-    let boxed: Result<RetryPolicy, Box<dyn std::error::Error>> =
-        RetryPolicyBuilder::new("x").max_delay_ms(10).build().map_err(Into::into);
-    assert!(boxed.is_err());
-    println!("ok");
 }
 ```
+
+▶ Checked by `cargo test -p patterns-02-builder --features solutions`: this is module `retry` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 Validation runs once on the effective values, so an explicit base delay is compared with the default max. Keeping fields as `Option` until `build` means defaults are applied in one place.
 
@@ -1684,7 +1764,7 @@ Validation runs once on the effective values, so an explicit base delay is compa
 
 ### 4. A fixture builder with a `&mut self` terminal [Level 4]
 
-Copy `Command`'s design for test data. Write an `OrderFixture` whose setters are borrowed (`&mut self -> &mut Self`): `customer(impl Into<String>)`, `item(name: impl Into<String>, cents: u32)` (appends), `paid(bool)`. Its terminal `build(&mut self) -> Order` must give every order a fresh id (1, 2, 3, ...) from a counter inside the fixture, so a test can stamp out several distinct orders from one configured fixture. `Order` has `id`, `customer`, `items: Vec<(String, u32)>`, `paid` and a computed `total_cents`. Defaults: customer `"test-customer"`, one item `("widget", 500)` if none were added, unpaid. Test a function `fn needs_invoice(o: &Order) -> bool` (unpaid and total at least 1000).
+Copy `Command`'s design for test data. Write an `OrderFixture` whose setters are borrowed (`&mut self -> &mut Self`): `customer(impl Into<String>)`, `item(name: impl Into<String>, cents: u32)` (appends), `paid(bool)`. Its terminal `build(&mut self) -> Order` must give every order a fresh id (1, 2, 3, ...) from a counter inside the fixture, so a test can stamp out several distinct orders from one configured fixture. `Order` has `id`, `customer`, `items: Vec<(String, u32)>`, `paid` and a computed `total_cents`. Defaults: customer `"test-customer"`, one item `("widget", 500)` if none were added, unpaid. Also write `fn needs_invoice(o: &Order) -> bool` (unpaid and total at least 1000), and a hand-written `Default` for the fixture.
 
 <details>
 <summary>Hint</summary>
@@ -1697,81 +1777,87 @@ The counter is a `next_id: u32` field incremented in `build`, which is why the t
 <summary>Show solution</summary>
 
 ```rust
-#[derive(Debug, Clone, PartialEq)]
-struct Order {
-    id: u32,
-    customer: String,
-    items: Vec<(String, u32)>,
-    paid: bool,
-    total_cents: u32,
-}
-
-fn needs_invoice(o: &Order) -> bool {
-    !o.paid && o.total_cents >= 1000
-}
-
-struct OrderFixture {
-    next_id: u32,
-    customer: String,
-    items: Vec<(String, u32)>,
-    paid: bool,
-}
-
-impl OrderFixture {
-    fn new() -> Self {
-        OrderFixture { next_id: 1, customer: "test-customer".into(), items: Vec::new(), paid: false }
+/// Exercise 4 [Level 4]: a fixture builder with a `&mut self` terminal.
+pub mod fixture {
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct Order {
+        pub id: u32,
+        pub customer: String,
+        pub items: Vec<(String, u32)>,
+        pub paid: bool,
+        pub total_cents: u32,
     }
-    fn customer(&mut self, c: impl Into<String>) -> &mut Self {
-        self.customer = c.into();
-        self
+
+    /// Unpaid and a total of at least 1000 cents.
+    pub fn needs_invoice(o: &Order) -> bool {
+        !o.paid && o.total_cents >= 1000
     }
-    fn item(&mut self, name: impl Into<String>, cents: u32) -> &mut Self {
-        self.items.push((name.into(), cents));
-        self
+
+    /// Borrowed test-data builder. Defaults: customer `"test-customer"`, one
+    /// `("widget", 500)` item if none were added, unpaid. Each `build` hands
+    /// out the next id (1, 2, 3, ...).
+    pub struct OrderFixture {
+        next_id: u32,
+        customer: String,
+        items: Vec<(String, u32)>,
+        paid: bool,
     }
-    fn paid(&mut self, p: bool) -> &mut Self {
-        self.paid = p;
-        self
+
+    impl OrderFixture {
+        pub fn new() -> Self {
+            OrderFixture {
+                next_id: 1,
+                customer: "test-customer".into(),
+                items: Vec::new(),
+                paid: false,
+            }
+        }
+
+        pub fn customer(&mut self, c: impl Into<String>) -> &mut Self {
+            self.customer = c.into();
+            self
+        }
+
+        /// Appends an item.
+        pub fn item(&mut self, name: impl Into<String>, cents: u32) -> &mut Self {
+            self.items.push((name.into(), cents));
+            self
+        }
+
+        pub fn paid(&mut self, p: bool) -> &mut Self {
+            self.paid = p;
+            self
+        }
+
+        /// Needs `&mut self` for the id counter; the configuration is left as is.
+        pub fn build(&mut self) -> Order {
+            let id = self.next_id;
+            self.next_id += 1;
+            let items = if self.items.is_empty() {
+                vec![("widget".to_string(), 500)]
+            } else {
+                self.items.clone()
+            };
+            let total_cents = items.iter().map(|(_, c)| c).sum();
+            Order {
+                id,
+                customer: self.customer.clone(),
+                items,
+                paid: self.paid,
+                total_cents,
+            }
+        }
     }
-    fn build(&mut self) -> Order {
-        let id = self.next_id;
-        self.next_id += 1;
-        let items = if self.items.is_empty() {
-            vec![("widget".to_string(), 500)]
-        } else {
-            self.items.clone()
-        };
-        let total_cents = items.iter().map(|(_, c)| c).sum();
-        Order { id, customer: self.customer.clone(), items, paid: self.paid, total_cents }
+
+    impl Default for OrderFixture {
+        fn default() -> Self {
+            OrderFixture::new()
+        }
     }
-}
-
-fn main() {
-    let mut f = OrderFixture::new();
-
-    // Defaults: one cheap widget, unpaid.
-    let small = f.build();
-    assert_eq!(small.id, 1);
-    assert_eq!(small.total_cents, 500);
-    assert!(!needs_invoice(&small));
-
-    // One chain in a single statement is fine: f is a variable, not a temporary.
-    let big = f.customer("acme").item("gear", 700).item("bolt", 300).build();
-    assert_eq!((big.id, big.total_cents), (2, 1000));
-    assert_eq!(big.customer, "acme");
-    assert!(needs_invoice(&big));
-
-    // Same configuration, fresh ids: a batch for a list view test.
-    let batch: Vec<Order> = (0..3).map(|_| f.build()).collect();
-    assert_eq!(batch.iter().map(|o| o.id).collect::<Vec<_>>(), [3, 4, 5]);
-    assert!(batch.iter().all(|o| o.items == big.items));
-
-    let settled = f.paid(true).build();
-    assert_eq!(settled.id, 6);
-    assert!(!needs_invoice(&settled));
-    println!("ok");
 }
 ```
+
+▶ Checked by `cargo test -p patterns-02-builder --features solutions`: this is module `fixture` of [src/solutions.rs](src/solutions.rs), tested in [tests/exercises.rs](tests/exercises.rs).
 
 The terminal mutates the fixture (the id counter) but leaves its configuration intact, exactly like `Command::spawn(&mut self)` can launch the same command repeatedly. Defaults that depend on the rest of the state, like "one widget if no items", belong in the terminal rather than in `new`.
 

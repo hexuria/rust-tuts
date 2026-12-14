@@ -4,6 +4,15 @@
 
 Strategy means "pass the varying part of an algorithm in from outside". In an OO language that is one interface plus a field. In Rust it is at least five different encodings (a generic parameter, a trait object, a closure, an enum, a function pointer), each with its own answer to the questions that matter: can users add their own, can it change at runtime, does it allocate, does it inline, can you name its type, can you serialize it. This page works through all five, the dyn compatibility and closure-trait rules that bite in practice, the places std already uses the pattern, and a decision table at the end. Every snippet was compiled with rustc 1.97 on the 2024 edition; paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024).
 
+## How to use this lesson
+
+This lesson is the Cargo package `patterns-05-strategy` (run the commands from the repository root).
+
+- Every runnable code block is an example in [examples/](examples/). The line under the block names it: `cargo run -p patterns-05-strategy --example <name>`. Examples with deterministic output record it in an `// expect-stdout:` header; examples that are meant to panic say `// expect: panic`.
+- Every block that must fail to compile (or warn) is in [snippets/](snippets/), with the error it must produce in its first lines. For quizzes the link sits inside the answer, so it does not give the answer away.
+- The exercises of section 9 are in [src/exercises.rs](src/exercises.rs): fill in the `todo!()`s and run `cargo test -p patterns-05-strategy`. Reference solutions are in [src/solutions.rs](src/solutions.rs) (`cargo test -p patterns-05-strategy --features solutions`).
+- `cargo xtask check course/03-patterns/05-strategy` runs every example, compiles every snippet and runs the tests against the solutions.
+
 **Sections:** [1 · GoF shape and five encodings](#s1) · [2 · Generic strategies](#s2) · [3 · Trait objects](#s3) · [4 · Closures](#s4) · [5 · Enums](#s5) · [6 · fn pointers](#s6) · [7 · Strategy in std](#s7) · [8 · Choosing](#s8) · [9 · Exercises](#s9) · [10 · Cheat sheet](#s10)
 
 <a id="s1"></a>
@@ -55,6 +64,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s01_gof_checkout`
+
 That works, and sometimes it is exactly right. But it silently made four decisions: the set of strategies is open (anyone can implement `Discount`), the choice is made at runtime, each strategy lives on the heap, and every call goes through a vtable. Rust lets you make each of those decisions separately. Here is the same "ten percent off" in the five encodings this page covers:
 
 ```rust
@@ -87,6 +98,8 @@ fn main() {
     // 450 450 450 450 450
 }
 ```
+
+▶ Run: `cargo run -p patterns-05-strategy --example s01_five_encodings`
 
 Note the call syntax `(c.f)(500)`: `c.f(500)` would look for a *method* named `f`. The parentheses say "call the field".
 
@@ -134,6 +147,8 @@ fn main() {
 **B.** Prints 1700, then panics with "attempt to subtract with overflow"
 
 Right. Debug builds check integer overflow, so `2000 - 2500` on `u64` panics. A release build would wrap to a huge number instead (unless `overflow-checks` is on). Strategies that do arithmetic on money should say which behaviour they want: `saturating_sub`, `checked_sub`, or a signed type.
+
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s01_flat_underflow`
 
 </details>
 
@@ -190,6 +205,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s02_generic_checkout`
+
 Three things to take from this block:
 
 - **Zero-sized strategies are free.** `NoDiscount` has no fields, so `size_of` is 0 and the `discount` field costs nothing in `Checkout<NoDiscount>`. Stateless strategies should be unit structs.
@@ -208,6 +225,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0308: [snippets/s02_strategy_in_type.rs](snippets/s02_strategy_in_type.rs)
+
 ```text
 error[E0308]: mismatched types
  --> src/main.rs:7:30
@@ -216,7 +235,7 @@ error[E0308]: mismatched types
   |                              ^^^^^^^^^^^ expected `NoDiscount`, found `Percent`
 ```
 
-If a value really needs to change strategy, consume it and return a new type (`fn with_discount<D2>(self, d: D2) -> Checkout<D2>`), which is the typestate trick from the https://claude.ai/artifact/Kf8jYcEWCLYicA6gmfoh21 deep dive, or switch to a trait object or enum.
+If a value really needs to change strategy, consume it and return a new type (`fn with_discount<D2>(self, d: D2) -> Checkout<D2>`), which is the trick from the [Typestate](../03-typestate/README.md) deep dive, or switch to a trait object or enum.
 
 ### Type-level strategies: no value at all
 
@@ -250,6 +269,8 @@ fn main() {
     println!("{} {}", up.on(999), down.on(999)); // 83 82
 }
 ```
+
+▶ Run: `cargo run -p patterns-05-strategy --example s02_type_level_rounding`
 
 ### Default type parameters
 
@@ -327,6 +348,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s02_default_type_param`
+
 > Defaults apply where a *type* is written (`Cache`, `impl Cache`, `fn warm(c: &mut Cache)`). They do not steer type inference in expressions. That is why std puts `HashMap::new` in `impl<K, V> HashMap<K, V, RandomState>` rather than in the generic impl, and why the cache above defines `new` in `impl Cache`. The next quiz shows what happens otherwise.
 
 **Quiz:** Same `Evict` and `Lru` as above, but `new` moved into the generic impl. What happens?
@@ -360,7 +383,9 @@ fn main() {
 
 **B.** error[E0283]: type annotations needed
 
-Right. In the expression `Cache::new()` the parameter `E` is an inference variable, and type parameter defaults are not used as an inference fallback. Nothing else constrains `E`, so rustc asks for annotations (and helpfully notes that only `Lru` implements `Evict`). Writing `let c: Cache = Cache::new();` fixes it, because now the default applies in type position. Better: define `new` in `impl Cache`.
+Right. In the expression `Cache::new()` the parameter `E` is an inference variable, and type parameter defaults are not used as an inference fallback. Nothing else constrains `E`, so rustc asks for annotations (and helpfully adds "the trait `Evict` is implemented for `Lru`"). Writing `let c: Cache = Cache::new();` fixes it, because now the default applies in type position. Better: define `new` in `impl Cache`.
+
+▶ Must fail with E0283: [snippets/quiz_s02_default_not_inferred.rs](snippets/quiz_s02_default_not_inferred.rs)
 
 </details>
 
@@ -397,6 +422,8 @@ fn main() {
 **B.** 24 32 40
 
 Right. A `Vec` is 24 bytes (pointer, capacity, length). `NoDiscount` adds nothing, `Percent` adds its `u64`, and `Box<dyn Discount>` is a fat pointer (data pointer plus vtable pointer), 16 bytes.
+
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s02_context_sizes`
 
 </details>
 
@@ -446,6 +473,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s03_runtime_factory`
+
 ```text
  10% off -> 1800
  150 off -> 1650
@@ -474,6 +503,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0038: [snippets/s03_generic_method_not_dyn.rs](snippets/s03_generic_method_not_dyn.rs)
+
 ```text
 error[E0038]: the trait `Discount` is not dyn compatible
   --> src/main.rs:12:20
@@ -491,6 +522,7 @@ note: for a trait to be dyn compatible it needs to allow building a vtable
  3 |     fn apply_all<I: IntoIterator<Item = u64>>(&self, prices: I) -> u64;
    |        ^^^^^^^^^ ...because method `apply_all` has generic type parameters
    = help: consider moving `apply_all` to another trait
+   = help: only type `Half` implements `Discount`; consider using it directly instead.
 ```
 
 Fixes, in order of preference: take a concrete type (`&[u64]`), take a trait object (`&mut dyn Iterator<Item = u64>`), or keep the generic method but add `where Self: Sized` to it. That last one removes the method from the vtable: the trait becomes dyn compatible, and the method simply cannot be called on a `dyn Discount`. It is the right tool for convenience methods that wrap a dyn-compatible core method.
@@ -521,6 +553,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s03_where_self_sized`
+
 The second rule: **no `Self` by value in signatures** (returns or arguments), and no `Sized` supertrait. A `dyn Discount` does not know which concrete type `Self` is, so `fn clone(&self) -> Self` has no meaningful vtable entry. This is why `trait Discount: Clone` kills dyn use (next quiz) and why cloneable strategy objects need the `clone_box` pattern from exercise 3.
 
 **Quiz:** You want to clone a strategy chain, so you add `Clone` as a supertrait. What happens?
@@ -549,6 +583,8 @@ fn main() {
 **B.** error[E0038]: the trait `Discount` is not dyn compatible
 
 Right. `Clone: Sized`, so a trait with `Clone` as a supertrait requires `Self: Sized`, and rustc says so: "...because it requires `Self: Sized`". The fix is a dyn-compatible method `fn clone_box(&self) -> Box<dyn Discount>` plus `impl Clone for Box<dyn Discount>`; exercise 3 builds it.
+
+▶ Must fail with E0038: [snippets/quiz_s03_clone_supertrait.rs](snippets/quiz_s03_clone_supertrait.rs)
 
 </details>
 
@@ -582,6 +618,8 @@ fn main() {
 **B.** error[E0277]: `dyn Discount` cannot be sent between threads safely
 
 Right. Once the value is erased to `dyn Discount`, the compiler only knows what the type says, and `dyn Discount` promises nothing about `Send`. Declare the field as `Box<dyn Discount + Send>` (and `+ Sync` if shared by reference), which also forces every strategy you box into it to be thread-safe.
+
+▶ Must fail with E0277: [snippets/quiz_s03_dyn_not_send.rs](snippets/quiz_s03_dyn_not_send.rs)
 
 </details>
 
@@ -631,6 +669,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s04_retry_closures`
+
 ```text
 (Ok(3), [250, 250, 250])
 (Err("down"), [100, 200, 400, 800])
@@ -674,6 +714,8 @@ fn main() {
 
 Right. The closure mutates `n`, so it is only `FnMut`, and the `Fn` bound on `Runner` rejects it ("closure is `FnMut` because it mutates the variable `n` here"). To accept it, bound `F: FnMut() -> u32` and make `run` take `&mut self`; then it prints `1 2`.
 
+▶ Must fail with E0525: [snippets/quiz_s04_fnmut_vs_fn.rs](snippets/quiz_s04_fnmut_vs_fn.rs)
+
 </details>
 
 ### The unnameable type problem
@@ -686,6 +728,8 @@ struct Service {
 }
 fn main() {}
 ```
+
+▶ Must fail with E0562: [snippets/s04_impl_trait_field.rs](snippets/s04_impl_trait_field.rs)
 
 ```text
 error[E0562]: `impl Trait` is not allowed in field types
@@ -720,6 +764,8 @@ fn main() {
 }
 ```
 
+▶ Must fail with E0597: [snippets/s04_boxed_closure_static.rs](snippets/s04_boxed_closure_static.rs)
+
 ```text
 error[E0597]: `vip_ids` does not live long enough
 ...
@@ -749,6 +795,8 @@ fn main() {
 **A.** `200 1000`
 
 Right. `move` copies the `u64` into the closure when it is created. The closure holds a snapshot of the configuration; later changes to the outer variable do not reach it. That is usually what you want from a strategy: its config is fixed at construction.
+
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s04_move_snapshot`
 
 </details>
 
@@ -830,6 +878,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s05_enum_discount`
+
 ```text
 none             2300
 percent:10       2070
@@ -876,6 +926,8 @@ fn main() {
 
 Right. Exhaustiveness checking turns "I added a strategy" into a compile-time checklist. This is the main reason to avoid a catch-all `_ =>` arm in matches over your own strategy enums: it would silently swallow the new variant.
 
+▶ Must fail with E0004: [snippets/quiz_s05_new_variant.rs](snippets/quiz_s05_new_variant.rs)
+
 </details>
 
 In a library the same property cuts the other way. Your users cannot add a strategy at all, and if they match on your enum, every new variant you add is a breaking change for them. `#[non_exhaustive]` fixes the second problem (downstream crates must write a `_` arm, so you can add variants in a minor release). Nothing fixes the first: if users need their own strategies, the enum is the wrong tool, or it needs an escape hatch such as a `Custom(Arc<dyn Fn(u64) -> u64 + Send + Sync>)` variant. The escape hatch costs you the derives: a `dyn Fn` has no `Debug`, `PartialEq`, `Copy` or serde support, so you write those by hand or give them up (exercise 4).
@@ -910,6 +962,8 @@ fn main() {
 **B.** Prints `off`
 
 Right. `#[non_exhaustive]` only affects *other* crates. Inside the defining crate the enum is matched exhaustively as usual, which is what lets you keep the compile-time checklist for your own code while downstream users are forced to handle "something new".
+
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s05_non_exhaustive_same_crate`
 
 </details>
 
@@ -953,6 +1007,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s06_fn_pointer_table`
+
 ```text
 staff: 1400
 loyal: 1500
@@ -969,6 +1025,8 @@ fn main() {
     println!("{}", f(2000));
 }
 ```
+
+▶ Must fail with E0308: [snippets/s06_capturing_closure_no_coerce.rs](snippets/s06_capturing_closure_no_coerce.rs)
 
 ```text
 error[E0308]: mismatched types
@@ -1008,6 +1066,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s06_sizes`
+
 ```text
 0 8 8 0 8 16
 ```
@@ -1036,6 +1096,8 @@ fn main() {
 
 Right. Neither closure captures anything, so when the compiler needs one common type for the vector elements, it coerces both to the fn pointer type `fn(i32) -> i32`. Add a captured variable (for example `move |x: i32| x + k`) and you get exactly the E0308 "no two closures, even if identical, have the same type" error, with a hint to box them.
 
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s06_vec_of_closures`
+
 </details>
 
 **Quiz:** You want to log "custom discount" whenever the strategy is not the built-in `none`. What does rustc do with this?
@@ -1062,6 +1124,8 @@ fn main() {
 **B.** Compiles, but warns that function pointer comparisons do not produce meaningful results
 
 Right. Fn pointers do implement `PartialEq`, but rustc warns by default (`unpredictable_function_pointer_comparisons`): the same function can have different addresses in different codegen units, and different functions with identical bodies can be merged to one address. If you need to know which strategy is active, that is a sign you want an enum (or an enum with a `Custom(fn(u64) -> u64)` variant).
+
+▶ Compiles with a warning: [snippets/quiz_s06_fn_ptr_compare.rs](snippets/quiz_s06_fn_ptr_compare.rs)
 
 </details>
 
@@ -1106,6 +1170,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s07_comparators`
+
 `sort_by` takes a comparator `FnMut(&T, &T) -> Ordering`; `sort_by_key` takes a key extractor `FnMut(&T) -> K` where `K: Ord`. `std::cmp::Reverse` is itself a tiny strategy object: a newtype whose `Ord` impl inverts the inner one, so it composes with every key-based API (including `BinaryHeap<Reverse<T>>` as a min-heap). The key form has one well-known trap:
 
 **Quiz:** What happens?
@@ -1133,6 +1199,8 @@ fn main() {
 
 Right. `sort_by_key`'s signature is `F: FnMut(&T) -> K` with a single `K` that cannot depend on the lifetime of each `&T`, so the key cannot borrow from the element ("returning this value requires that `'1` must outlive `'2`"). Use `sort_by(|a, b| a.customer.cmp(&b.customer))`, or `sort_by_cached_key(|o| o.customer.clone())` if the key is expensive and you accept one allocation per element.
 
+▶ Must fail to compile: [snippets/quiz_s07_sort_by_key_borrow.rs](snippets/quiz_s07_sort_by_key_borrow.rs)
+
 </details>
 
 ### Patterns: `str::split` and friends
@@ -1147,6 +1215,8 @@ fn main() {
     println!("{a:?}\n{b:?}\n{c:?}\n{d:?}");
 }
 ```
+
+▶ Run: `cargo run -p patterns-05-strategy --example s07_str_patterns`
 
 ```text
 ["ann", "bob;cat dan"]
@@ -1195,6 +1265,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s07_custom_hasher`
+
 `BuildHasherDefault<H>` turns any `Hasher + Default` into a zero-sized `BuildHasher`. Crates such as `rustc-hash` (`FxHashMap`) and `ahash` ship exactly this kind of alias. Note `FnvMap::default()` rather than `new()`:
 
 **Quiz:** What happens?
@@ -1218,6 +1290,8 @@ fn main() {
 **B.** error[E0308]: mismatched types (found `HashMap<_, _, RandomState>`)
 
 Right. `HashMap::new` lives in `impl<K, V> HashMap<K, V, RandomState>`, so it can only produce the default strategy; that is the design choice from section 2 that keeps `HashMap::new()` free of annotations. For another hasher use `HashMap::default()`, `with_hasher(s)` or `with_capacity_and_hasher(n, s)`.
+
+▶ Must fail with E0308: [snippets/quiz_s07_hashmap_new_hasher.rs](snippets/quiz_s07_hashmap_new_hasher.rs)
 
 </details>
 
@@ -1264,6 +1338,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s07_template_method`
+
 ```text
 tea      450
 cake    1200
@@ -1275,7 +1351,7 @@ cake,1200
 TOTAL,1650
 ```
 
-Rust has no `final`: any implementor may override `export` and break the skeleton. If the skeleton must not change, move it out of the overridable trait: a free function `fn export(e: &impl Exporter, ..)`, or an extension trait with a blanket impl (`impl<T: Exporter + ?Sized> ExportExt for T {}`), which implementors cannot override because their own impl would conflict with the blanket one. The https://claude.ai/artifact/LvgxTNshu2HgMaVmcN8JJR deep dive covers that shape.
+Rust has no `final`: any implementor may override `export` and break the skeleton. If the skeleton must not change, move it out of the overridable trait: a free function `fn export(e: &impl Exporter, ..)`, or an extension trait with a blanket impl (`impl<T: Exporter + ?Sized> ExportExt for T {}`), which implementors cannot override because their own impl would conflict with the blanket one. The [Extension traits](../10-extension/README.md) deep dive covers that shape.
 
 <a id="s8"></a>
 
@@ -1351,6 +1427,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s08_fake_clock`
+
 The blanket impl and the `SystemClock` impl do not conflict: the closure traits are `#[fundamental]`, so the compiler may assume a local type like `SystemClock` does not implement `Fn`. If you ever need `Clock` on a foreign type, though, the blanket impl will be in the way, so add it deliberately.
 
 ### Hoisting the dispatch
@@ -1380,6 +1458,8 @@ fn main() {
 }
 ```
 
+▶ Run: `cargo run -p patterns-05-strategy --example s08_hoisted_dispatch`
+
 ### Pitfalls and when not to bother
 
 - **A strategy with one implementation** "for flexibility" is indirection with no payoff. Write the function; introduce the parameter when the second behaviour actually exists.
@@ -1404,6 +1484,8 @@ fn main() {
     println!("{}", c.total);
 }
 ```
+
+▶ Must fail with E0502: [snippets/s08_strategy_borrows_context.rs](snippets/s08_strategy_borrows_context.rs)
 
 ```text
 error[E0502]: cannot borrow `*self` as mutable because it is also borrowed as immutable
@@ -1464,11 +1546,15 @@ fn main() {
 
 Right. The closure captures `&Cell<u64>`, and `&T` is `Send` only if `T: Sync`, which `Cell` is not. That is a type-checking error, so it is reported first; the borrow of a local under a `'static` bound would be rejected afterwards too (swap in a borrowed `AtomicU64` and you get E0373, "closure may outlive the current function"). Bounds on the strategy parameter constrain your test doubles as well: here the fake clock must own shared state, for example a `move` closure over an `Arc<AtomicU64>`.
 
+▶ Must fail with E0277: [snippets/quiz_s08_send_bound_fake_clock.rs](snippets/quiz_s08_send_bound_fake_clock.rs)
+
 </details>
 
 <a id="s9"></a>
 
 ## Exercises
+
+Work in [src/exercises.rs](src/exercises.rs): the types and signatures the tests need are given, the bodies are `todo!()`. Check your work with `cargo test -p patterns-05-strategy`. The reference solution is [src/solutions.rs](src/solutions.rs), tested with `cargo test -p patterns-05-strategy --features solutions`.
 
 ### 1. Shipping as an enum strategy [Level 1]
 
@@ -1485,36 +1571,39 @@ One `match self`, one arm per variant. For "per started kilogram", `u64::div_cei
 <summary>Show solution</summary>
 
 ```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Shipping {
-    Flat(u64),
-    PerKg(u64),
-    FreeOver { threshold: u64, otherwise: u64 },
-}
+pub mod shipping {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Shipping {
+        /// Always this many cents.
+        Flat(u64),
+        /// This many cents per started kilogram.
+        PerKg(u64),
+        /// Free when the subtotal is at least `threshold`, else `otherwise` cents.
+        FreeOver { threshold: u64, otherwise: u64 },
+    }
 
-impl Shipping {
-    fn cost(self, subtotal: u64, grams: u64) -> u64 {
-        match self {
-            Shipping::Flat(c) => c,
-            Shipping::PerKg(c) => c * grams.div_ceil(1000),
-            Shipping::FreeOver { threshold, otherwise } => {
-                if subtotal >= threshold { 0 } else { otherwise }
+    impl Shipping {
+        pub fn cost(self, subtotal: u64, grams: u64) -> u64 {
+            match self {
+                Shipping::Flat(c) => c,
+                Shipping::PerKg(c) => c * grams.div_ceil(1000),
+                Shipping::FreeOver {
+                    threshold,
+                    otherwise,
+                } => {
+                    if subtotal >= threshold {
+                        0
+                    } else {
+                        otherwise
+                    }
+                }
             }
         }
     }
 }
-
-fn main() {
-    assert_eq!(Shipping::Flat(499).cost(10_000, 5_000), 499);
-    assert_eq!(Shipping::PerKg(200).cost(0, 2_500), 600);
-    assert_eq!(Shipping::PerKg(200).cost(0, 0), 0);
-    let free = Shipping::FreeOver { threshold: 5_000, otherwise: 699 };
-    assert_eq!(free.cost(5_000, 100), 0);
-    assert_eq!(free.cost(4_999, 100), 699);
-    assert_ne!(free, Shipping::Flat(699)); // plain data: comparable
-    println!("ok");
-}
 ```
+
+▶ This is module `shipping` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-05-strategy --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 The strategy takes `self` by value because it is `Copy` and only 24 bytes; no borrow to think about. Adding a fourth shipping method later is a compile-time checklist via exhaustive matching.
 
@@ -1522,7 +1611,7 @@ The strategy takes `self` by value because it is `Copy` and only 24 bytes; no bo
 
 ### 2. Backoff factories with closures [Level 2]
 
-Write three strategy factories returning `impl Fn(u32) -> u64` (attempt number to delay in ms): `fixed(ms)`, `linear(step)` (attempt 0 waits `step`, attempt 1 waits `2 * step`, ...), and a decorator `capped(inner, cap)` that wraps any backoff and limits it. Then write `delays(b, n)` returning the first `n` delays, and finally store two different policies in one `Vec`.
+Write three strategy factories returning `impl Fn(u32) -> u64` (attempt number to delay in ms): `fixed(ms)`, `linear(step)` (attempt 0 waits `step`, attempt 1 waits `2 * step`, ...), and a decorator `capped(inner, cap)` that wraps any backoff and limits it. Then write `delays(b, n)` returning the first `n` delays, and finally `policies()`, which stores two different policies in one `Vec`: `("fixed", fixed(50))` and `("capped", capped(linear(100), 250))`.
 
 <details>
 <summary>Hint</summary>
@@ -1535,39 +1624,43 @@ Each factory returns a `move` closure so it owns its configuration. `capped` is 
 <summary>Show solution</summary>
 
 ```rust
-fn fixed(ms: u64) -> impl Fn(u32) -> u64 {
-    move |_| ms
-}
+pub mod backoff {
+    /// Every attempt waits `ms`.
+    pub fn fixed(ms: u64) -> impl Fn(u32) -> u64 {
+        move |_| ms
+    }
 
-fn linear(step: u64) -> impl Fn(u32) -> u64 {
-    move |n| step * (u64::from(n) + 1)
-}
+    /// Attempt 0 waits `step`, attempt 1 waits `2 * step`, ...
+    pub fn linear(step: u64) -> impl Fn(u32) -> u64 {
+        move |n| step * (u64::from(n) + 1)
+    }
 
-// A decorator over any backoff strategy.
-fn capped<B: Fn(u32) -> u64>(inner: B, cap: u64) -> impl Fn(u32) -> u64 {
-    move |n| inner(n).min(cap)
-}
+    /// A decorator over any backoff strategy: never waits more than `cap`.
+    pub fn capped<B: Fn(u32) -> u64>(inner: B, cap: u64) -> impl Fn(u32) -> u64 {
+        move |n| inner(n).min(cap)
+    }
 
-fn delays(b: impl Fn(u32) -> u64, n: u32) -> Vec<u64> {
-    (0..n).map(b).collect()
-}
+    /// The delays for attempts `0..n`.
+    pub fn delays(b: impl Fn(u32) -> u64, n: u32) -> Vec<u64> {
+        (0..n).map(b).collect()
+    }
 
-fn main() {
-    assert_eq!(delays(fixed(50), 3), [50, 50, 50]);
-    assert_eq!(delays(linear(100), 4), [100, 200, 300, 400]);
-    assert_eq!(delays(capped(linear(100), 250), 4), [100, 200, 250, 250]);
+    /// A boxed backoff strategy: one nameable type for any closure.
+    pub type Backoff = Box<dyn Fn(u32) -> u64>;
 
-    // Heterogeneous policies need one nameable type: box them.
-    let policies: Vec<(&str, Box<dyn Fn(u32) -> u64>)> = vec![
-        ("fixed", Box::new(fixed(50))),
-        ("capped", Box::new(capped(linear(100), 250))),
-    ];
-    let third: Vec<u64> = policies.iter().map(|(_, p)| p(2)).collect();
-    assert_eq!(third, [50, 250]);
-    assert_eq!(policies[1].0, "capped");
-    println!("ok");
+    /// Two different policies in one `Vec`: `("fixed", fixed(50))` and
+    /// `("capped", capped(linear(100), 250))`.
+    pub fn policies() -> Vec<(&'static str, Backoff)> {
+        // Different closure types: one nameable type means boxing.
+        vec![
+            ("fixed", Box::new(fixed(50))),
+            ("capped", Box::new(capped(linear(100), 250))),
+        ]
+    }
 }
 ```
+
+▶ This is module `backoff` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-05-strategy --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 Strategies compose like functions because they are functions: `capped` is a decorator, and it stays zero-cost because everything until the `Vec` is generic. Only the collection forces boxing.
 
@@ -1575,7 +1668,7 @@ Strategies compose like functions because they are functions: `capped` is a deco
 
 ### 3. Cloneable trait-object strategies [Level 3]
 
-You have `trait Discount { fn apply(&self, c: u64) -> u64; }` and a `struct Chain(Vec<Box<dyn Discount>>)` that applies its discounts in order. Make `Chain` derive `Clone` without adding `Clone` as a supertrait (which section 3 showed is not dyn compatible), and without writing a `clone_box` body in every strategy.
+You have `trait Discount { fn apply(&self, c: u64) -> u64; }` and a `struct Chain(Vec<Box<dyn Discount>>)` that applies its discounts in order. Make `Chain` derive `Clone` (in the exercise stub it starts with a hand-written `impl Clone` that you replace) without adding `Clone` as a supertrait (which section 3 showed is not dyn compatible), and without writing a `clone_box` body in every strategy.
 
 <details>
 <summary>Hint</summary>
@@ -1588,58 +1681,58 @@ Add a helper supertrait `DiscountClone` with `fn clone_box(&self) -> Box<dyn Dis
 <summary>Show solution</summary>
 
 ```rust
-trait DiscountClone {
-    fn clone_box(&self) -> Box<dyn Discount>;
-}
-
-// Written once, covers every cloneable strategy.
-impl<T: Discount + Clone + 'static> DiscountClone for T {
-    fn clone_box(&self) -> Box<dyn Discount> {
-        Box::new(self.clone())
+pub mod chain {
+    /// Helper supertrait: a dyn-compatible way to clone a strategy.
+    pub trait DiscountClone {
+        fn clone_box(&self) -> Box<dyn Discount>;
     }
-}
 
-trait Discount: DiscountClone {
-    fn apply(&self, c: u64) -> u64;
-}
-
-impl Clone for Box<dyn Discount> {
-    fn clone(&self) -> Self {
-        (**self).clone_box()
+    // Written once, covers every cloneable strategy.
+    impl<T: Discount + Clone + 'static> DiscountClone for T {
+        fn clone_box(&self) -> Box<dyn Discount> {
+            Box::new(self.clone())
+        }
     }
-}
 
-#[derive(Clone)]
-struct Percent(u64);
-#[derive(Clone)]
-struct Flat(u64);
-
-impl Discount for Percent {
-    fn apply(&self, c: u64) -> u64 { c - c * self.0 / 100 }
-}
-impl Discount for Flat {
-    fn apply(&self, c: u64) -> u64 { c.saturating_sub(self.0) }
-}
-
-#[derive(Clone)]
-struct Chain(Vec<Box<dyn Discount>>);
-
-impl Chain {
-    fn apply(&self, c: u64) -> u64 {
-        self.0.iter().fold(c, |acc, d| d.apply(acc))
+    pub trait Discount: DiscountClone {
+        fn apply(&self, c: u64) -> u64;
     }
-}
 
-fn main() {
-    let base = Chain(vec![Box::new(Percent(10)), Box::new(Flat(100))]);
-    let mut vip = base.clone();
-    vip.0.push(Box::new(Percent(50)));
-    assert_eq!(base.apply(2000), 1700);
-    assert_eq!(vip.apply(2000), 850);
-    assert_eq!(base.0.len(), 2);
-    println!("ok");
+    impl Clone for Box<dyn Discount> {
+        fn clone(&self) -> Self {
+            (**self).clone_box()
+        }
+    }
+
+    #[derive(Clone)]
+    pub struct Percent(pub u64);
+    #[derive(Clone)]
+    pub struct Flat(pub u64);
+
+    impl Discount for Percent {
+        fn apply(&self, c: u64) -> u64 {
+            c - c * self.0 / 100
+        }
+    }
+    impl Discount for Flat {
+        fn apply(&self, c: u64) -> u64 {
+            c.saturating_sub(self.0)
+        }
+    }
+
+    /// Applies its discounts in order.
+    #[derive(Clone)]
+    pub struct Chain(pub Vec<Box<dyn Discount>>);
+
+    impl Chain {
+        pub fn apply(&self, c: u64) -> u64 {
+            self.0.iter().fold(c, |acc, d| d.apply(acc))
+        }
+    }
 }
 ```
+
+▶ This is module `chain` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-05-strategy --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 `clone_box` returns `Box<dyn Discount>`, not `Self`, so it fits in a vtable and the trait stays dyn compatible. The blanket impl means strategy authors only need `#[derive(Clone)]`. The `'static` bound matches the implicit `'static` in `Box<dyn Discount>`. (The `dyn-clone` crate packages this exact pattern.)
 
@@ -1647,7 +1740,7 @@ fn main() {
 
 ### 4. Hybrid: built-in enum plus a custom escape hatch [Level 4]
 
-Build `enum Rule` with built-in variants `None` and `Percent(u8)` plus `Custom { name, f }` where `f` is a user closure. Requirements: `Rule` is `Clone` (cheaply), `Debug` prints `Custom(name)` for custom rules, and a `Vec<Rule>` can be evaluated in parallel with `std::thread::scope`. Provide a constructor `Rule::custom(name, closure)` so users never see the boxing.
+Build `enum Rule` with built-in variants `None` and `Percent(u8)` plus `Custom { name, f }` where `f` is a user closure. Requirements: `Rule` is `Clone` (cheaply), `Debug` prints `Custom(name)` for custom rules, and `apply_parallel(rules: &[Rule], cents: u64) -> Vec<u64>` evaluates the rules in parallel with `std::thread::scope`, one thread per rule. Provide a constructor `Rule::custom(name, closure)` so users never see the boxing.
 
 <details>
 <summary>Hint</summary>
@@ -1660,61 +1753,64 @@ Build `enum Rule` with built-in variants `None` and `Percent(u8)` plus `Custom {
 <summary>Show solution</summary>
 
 ```rust
-use std::fmt;
-use std::sync::Arc;
-use std::thread;
+pub mod rule {
+    use std::fmt;
+    use std::sync::Arc;
+    use std::thread;
 
-#[derive(Clone)]
-enum Rule {
-    None,
-    Percent(u8),
-    Custom { name: &'static str, f: Arc<dyn Fn(u64) -> u64 + Send + Sync> },
-}
-
-impl Rule {
-    fn custom(name: &'static str, f: impl Fn(u64) -> u64 + Send + Sync + 'static) -> Self {
-        Rule::Custom { name, f: Arc::new(f) }
+    #[derive(Clone)]
+    pub enum Rule {
+        None,
+        Percent(u8),
+        Custom {
+            name: &'static str,
+            f: Arc<dyn Fn(u64) -> u64 + Send + Sync>,
+        },
     }
 
-    fn apply(&self, c: u64) -> u64 {
-        match self {
-            Rule::None => c,
-            Rule::Percent(p) => c - c * u64::from(*p) / 100,
-            Rule::Custom { f, .. } => f(c),
+    impl Rule {
+        /// Wraps a user closure, so users never see the `Arc`.
+        pub fn custom(name: &'static str, f: impl Fn(u64) -> u64 + Send + Sync + 'static) -> Self {
+            Rule::Custom {
+                name,
+                f: Arc::new(f),
+            }
+        }
+
+        pub fn apply(&self, c: u64) -> u64 {
+            match self {
+                Rule::None => c,
+                Rule::Percent(p) => c - c * u64::from(*p) / 100,
+                Rule::Custom { f, .. } => f(c),
+            }
         }
     }
-}
 
-impl fmt::Debug for Rule {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Rule::None => f.write_str("None"),
-            Rule::Percent(p) => f.debug_tuple("Percent").field(p).finish(),
-            Rule::Custom { name, .. } => write!(f, "Custom({name})"),
+    impl fmt::Debug for Rule {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Rule::None => f.write_str("None"),
+                Rule::Percent(p) => f.debug_tuple("Percent").field(p).finish(),
+                Rule::Custom { name, .. } => write!(f, "Custom({name})"),
+            }
         }
     }
-}
 
-fn main() {
-    let threshold = 5_000;
-    let rules = vec![
-        Rule::None,
-        Rule::Percent(20),
-        Rule::custom("bulk", move |c| if c >= threshold { c - 1_000 } else { c }),
-    ];
-
-    let totals: Vec<u64> = thread::scope(|s| {
-        let handles: Vec<_> = rules.iter().map(|r| s.spawn(move || r.apply(6_000))).collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-
-    assert_eq!(totals, [6_000, 4_800, 5_000]);
-    assert_eq!(format!("{rules:?}"), "[None, Percent(20), Custom(bulk)]");
-    let copy = rules[2].clone(); // bumps a refcount, shares the closure
-    assert_eq!(copy.apply(4_000), 4_000);
-    println!("ok");
+    /// Applies every rule to `cents`, one scoped thread per rule, results in
+    /// rule order.
+    pub fn apply_parallel(rules: &[Rule], cents: u64) -> Vec<u64> {
+        thread::scope(|s| {
+            let handles: Vec<_> = rules
+                .iter()
+                .map(|r| s.spawn(move || r.apply(cents)))
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    }
 }
 ```
+
+▶ This is module `rule` in [src/solutions.rs](src/solutions.rs); `cargo test -p patterns-05-strategy --features solutions` runs [tests/exercises.rs](tests/exercises.rs) against it.
 
 This is the shape to reach for when you want the enum's benefits for the common cases and openness for the rest. The built-in variants stay serializable and matchable; only `Custom` pays for an `Arc` and a dynamic call. `Send + Sync` on the trait object is what makes `&Rule` shareable across the scoped threads.
 
@@ -1769,6 +1865,8 @@ fn main() {
 **B.** Prints `5 10`
 
 Right. The arms need a common type, and two closures that capture nothing coerce to the fn pointer `fn(u64) -> u64`, which implements `Fn(u64) -> u64`, so it satisfies the single hidden type behind `impl Fn`. Make one arm capture a variable and it becomes E0308; then return `Box<dyn Fn(u64) -> u64>`, or an enum, instead.
+
+▶ Run: `cargo run -p patterns-05-strategy --example quiz_s10_match_closures_coerce`
 
 </details>
 

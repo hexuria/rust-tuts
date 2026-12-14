@@ -1,0 +1,12 @@
+[package]
+name = "patterns-02-builder"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Builder"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-02-builder --features solutions
+solutions = []
+
+[dependencies]
