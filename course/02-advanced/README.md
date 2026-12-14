@@ -1,0 +1,709 @@
+*Interactive tutorial · 9 lessons*
+
+# Advanced Rust
+
+The sequel to [Rust Basics](../01-basics/README.md). Each lesson is one idea, a code sample, a "predict what happens" quiz and an exercise, with a deep dive behind it that goes all the way down: 14 to 16 quizzes, four graded exercises and a cheat sheet per topic.
+
+Every snippet was compiled with rustc 1.97 on the 2024 edition (the async examples against tokio 1.54). Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024). When you finish, carry on with [Rust Design Patterns](../03-patterns/README.md).
+
+**Sections:** [1 · Lifetimes](#l1) · [2 · Traits](#l2) · [3 · Trait objects](#l3) · [4 · Closures](#l4) · [5 · Smart pointers](#l5) · [6 · Concurrency](#l6) · [7 · Async](#l7) · [8 · Macros](#l8) · [9 · Unsafe](#l9)
+
+<a id="l1"></a>
+
+## Lifetimes in depth
+
+[Deep dive: lifetimes →](01-lifetimes/README.md)
+
+A lifetime in a signature is a contract: it tells callers which input a returned reference borrows from. In a struct that holds a reference, `impl<'a>` lets a method hand out data that borrows from the original text rather than from the struct, so the result can outlive the struct itself.
+
+```rust
+struct Parser<'a> { input: &'a str, pos: usize }
+
+impl<'a> Parser<'a> {
+    fn new(input: &'a str) -> Self { Parser { input, pos: 0 } }
+
+    // The word borrows from the input text, not from the parser.
+    fn next_word(&mut self) -> Option<&'a str> {
+        let rest = self.input[self.pos..].trim_start();
+        if rest.is_empty() { return None; }
+        let start = self.input.len() - rest.len();
+        let end = rest.find(' ').map_or(self.input.len(), |i| start + i);
+        self.pos = end;
+        Some(&self.input[start..end])
+    }
+}
+
+fn main() {
+    let text = String::from("hello brave world");
+    let first;
+    {
+        let mut p = Parser::new(&text);
+        first = p.next_word().unwrap();
+    }                       // p is dropped here
+    println!("{first}");    // hello
+}
+```
+
+**Quiz:** Change the method to `fn next_word(&mut self) -> Option<&str>` (the lifetime elided) and keep `main` as it is. What happens?
+
+- **A.** Nothing changes: the compiler infers `'a`
+- **B.** error[E0597]: `p` does not live long enough
+- **C.** It compiles, but `first` dangles at run time
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0597]: `p` does not live long enough
+
+Right. Elision ties the output to `&mut self`, so `first` now borrows from `p`, which is dropped at the end of the block while `first` is still used.
+
+</details>
+
+### Exercise
+
+Write `struct Highlighter<'a> { text: &'a str }` with a method `first_line` whose result stays usable after a temporary `Highlighter` is gone.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+struct Highlighter<'a> { text: &'a str }
+impl<'a> Highlighter<'a> {
+    fn first_line(&self) -> &'a str {
+        self.text.lines().next().unwrap_or("")
+    }
+}
+fn main() {
+    let doc = String::from("title\nbody");
+    let line = Highlighter { text: &doc }.first_line(); // the Highlighter is a temporary
+    assert_eq!(line, "title");
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l2"></a>
+
+## Traits and generics
+
+[Deep dive: traits and generics →](02-traits-generics/README.md)
+
+Generic code is monomorphized: the compiler writes a copy for each concrete type, so it costs nothing at run time. Bounds say what a type must support, associated types such as `Output` pin down the result, and a blanket impl gives a trait to every type that meets a bound.
+
+```rust
+use std::fmt::Display;
+use std::ops::Add;
+
+trait Describe {
+    fn describe(&self) -> String;
+}
+
+// Blanket impl: every Display type gets Describe for free.
+impl<T: Display> Describe for T {
+    fn describe(&self) -> String { format!("<{self}>") }
+}
+
+// One generic function, monomorphized per T it is called with.
+fn total<T>(items: &[T]) -> T
+where
+    T: Add<Output = T> + Copy + Default,
+{
+    items.iter().fold(T::default(), |acc, &x| acc + x)
+}
+
+fn main() {
+    println!("{}", 42.describe());               // <42>
+    println!("{}", total(&[1, 2, 3]));           // 6
+    println!("{}", total(&[0.5, 0.25]));         // 0.75
+}
+```
+
+**Quiz:** What does rustc say about `impl fmt::Display for Vec<i32> { ... }` in your crate?
+
+- **A.** It compiles, because `Vec<i32>` is a concrete instantiation
+- **B.** error[E0119]: conflicting implementations
+- **C.** error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+
+<details>
+<summary>Answer</summary>
+
+**C.** error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+
+Right. That's the orphan rule: either the trait or the type must be yours. Wrap it in a newtype, `struct Lens(Vec<i32>)`, and implement `Display` for that.
+
+</details>
+
+### Exercise
+
+Make `total` work for a `Vec2 { x: f64, y: f64 }` by implementing `Add` and deriving what else it needs.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+use std::ops::Add;
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Vec2 { x: f64, y: f64 }
+impl Add for Vec2 {
+    type Output = Vec2;
+    fn add(self, o: Vec2) -> Vec2 { Vec2 { x: self.x + o.x, y: self.y + o.y } }
+}
+fn total<T>(items: &[T]) -> T where T: Add<Output = T> + Copy + Default {
+    items.iter().fold(T::default(), |acc, &x| acc + x)
+}
+fn main() {
+    let s = total(&[Vec2 { x: 1.0, y: 2.0 }, Vec2 { x: 3.0, y: 4.0 }]);
+    assert_eq!(s, Vec2 { x: 4.0, y: 6.0 });
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l3"></a>
+
+## Trait objects and dispatch
+
+[Deep dive: trait objects →](03-trait-objects/README.md)
+
+`dyn Trait` trades monomorphization for one shared copy of the code and an indirect call through a vtable. A `&dyn Trait` is a fat pointer: a data pointer plus a vtable pointer. That lets one collection hold different types.
+
+```rust
+use std::mem::size_of;
+
+trait Shape { fn area(&self) -> f64; }
+struct Circle(f64);
+struct Square(f64);
+impl Shape for Circle { fn area(&self) -> f64 { 3.14 * self.0 * self.0 } }
+impl Shape for Square { fn area(&self) -> f64 { self.0 * self.0 } }
+
+fn main() {
+    let shapes: Vec<Box<dyn Shape>> = vec![Box::new(Circle(1.0)), Box::new(Square(2.0))];
+    let total: f64 = shapes.iter().map(|s| s.area()).sum(); // one vtable call each
+    println!("{total}");                                     // 7.140000000000001
+    println!("{} {}", size_of::<&Square>(), size_of::<&dyn Shape>()); // 8 16
+}
+```
+
+**Quiz:** A trait has `fn put<T: ToString>(&mut self, value: T);`. What happens when you write `fn use_it(s: &dyn Store)`?
+
+- **A.** error[E0038]: the trait `Store` is not dyn compatible
+- **B.** It compiles, and `put` is dispatched with `T` erased
+
+<details>
+<summary>Answer</summary>
+
+**A.** error[E0038]: the trait `Store` is not dyn compatible
+
+Right. A vtable has one slot per method, but a generic method would need one entry per `T`. Adding `where Self: Sized` to that method removes it from the vtable and makes the trait usable as `dyn`.
+
+</details>
+
+### Exercise
+
+Rescue `Store`: keep the generic `put` for concrete types and make `&mut dyn Store` usable.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+trait Store {
+    fn put_str(&mut self, value: String);
+    fn put<T: ToString>(&mut self, value: T) where Self: Sized {
+        self.put_str(value.to_string());
+    }
+}
+struct Log(Vec<String>);
+impl Store for Log { fn put_str(&mut self, v: String) { self.0.push(v); } }
+fn main() {
+    let mut log = Log(vec![]);
+    log.put(5);                       // generic method: fine on a concrete type
+    let s: &mut dyn Store = &mut log;
+    s.put_str("dyn".to_string());     // dyn-callable method
+    assert_eq!(log.0, ["5", "dyn"]);
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l4"></a>
+
+## Closures and iterators
+
+[Deep dive: closures and iterators →](04-closures-iterators/README.md)
+
+A closure is an anonymous struct holding its captures plus an impl of `Fn`, `FnMut` or `FnOnce`, picked from what the body does. Iterator adapters are lazy structs too: nothing runs until a consumer such as `collect`, `sum` or a `for` loop pulls items.
+
+```rust
+fn make_counter() -> impl FnMut() -> u32 {
+    let mut n = 0;
+    move || { n += 1; n }      // the closure owns n
+}
+
+fn main() {
+    let mut next = make_counter();
+    println!("{} {} {}", next(), next(), next()); // 1 2 3
+
+    let evens: Vec<u32> = (1..=10)
+        .filter(|n| n % 2 == 0)  // nothing runs yet: adapters are lazy
+        .map(|n| n * n)
+        .collect();              // collect drives the whole chain
+    println!("{evens:?}");       // [4, 16, 36, 64, 100]
+}
+```
+
+**Quiz:** What does this print?
+
+```rust
+fn main() {
+    let r: Result<Vec<i32>, _> = ["1", "x", "3"].iter().map(|s| s.parse::<i32>()).collect();
+    println!("{r:?}");
+}
+```
+
+- **A.** `Ok([1, 3])`, skipping the bad item
+- **B.** `Err(ParseIntError { kind: InvalidDigit })`
+- **C.** It panics on `"x"`
+
+<details>
+<summary>Answer</summary>
+
+**B.** `Err(ParseIntError { kind: InvalidDigit })`
+
+Right. `Result<Vec<_>, _>` implements `FromIterator` by stopping at the first `Err` and returning it. Use `filter_map(|s| s.parse().ok())` if you want to skip failures instead.
+
+</details>
+
+### Exercise
+
+Implement `Iterator` for `struct Countdown(u32)` so `Countdown(3)` yields 3, 2, 1, then use it with `filter` and `sum`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+struct Countdown(u32);
+impl Iterator for Countdown {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> {
+        if self.0 == 0 { return None; }
+        self.0 -= 1;
+        Some(self.0 + 1)
+    }
+}
+fn main() {
+    let v: Vec<u32> = Countdown(3).collect();
+    assert_eq!(v, [3, 2, 1]);
+    assert_eq!(Countdown(5).filter(|n| n % 2 == 1).sum::<u32>(), 9);
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l5"></a>
+
+## Smart pointers and interior mutability
+
+[Deep dive: smart pointers →](05-smart-pointers/README.md)
+
+`Box` owns one heap value, `Rc` shares ownership by counting, and `Weak` refers without keeping the value alive. `RefCell` moves the borrow rules to run time, so you can mutate through a shared handle, and a conflict panics instead of failing to compile.
+
+```rust
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+fn main() {
+    let shared = Rc::new(RefCell::new(vec![1, 2]));
+    let other = Rc::clone(&shared);          // a second owner, not a copy
+    other.borrow_mut().push(3);              // mutate through a shared handle
+    println!("{:?} strong={}", shared.borrow(), Rc::strong_count(&shared)); // [1, 2, 3] strong=2
+
+    let weak: Weak<_> = Rc::downgrade(&shared);
+    drop(shared);
+    drop(other);
+    println!("{}", weak.upgrade().is_none()); // true: the Vec was freed
+}
+```
+
+**Quiz:** What happens here?
+
+```rust
+use std::cell::RefCell;
+fn main() {
+    let c = RefCell::new(5);
+    let a = c.borrow_mut();
+    let b = c.borrow_mut();
+    println!("{a} {b}");
+}
+```
+
+- **A.** error[E0499] at compile time
+- **B.** Prints `5 5`
+- **C.** It compiles, then panics with "RefCell already borrowed"
+
+<details>
+<summary>Answer</summary>
+
+**C.** It compiles, then panics with "RefCell already borrowed"
+
+Right. `borrow_mut` takes `&self`, so the compiler sees nothing wrong, and RefCell's runtime counter catches the second exclusive borrow. `try_borrow_mut` returns a `Result` instead.
+
+</details>
+
+### Exercise
+
+Predict the four lines this prints, then run it.
+
+```rust
+struct Noisy(&'static str);
+impl Drop for Noisy { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() {
+    let _a = Noisy("a");
+    let _b = Noisy("b");
+    let _ = Noisy("c");
+    println!("end of main");
+}
+```
+
+<details>
+<summary>Show solution</summary>
+
+```text
+drop c
+end of main
+drop b
+drop a
+```
+
+`let _ = ...` binds nothing, so the value is dropped at once. Named locals are dropped at the end of `main` in reverse order of declaration.
+
+</details>
+
+<a id="l6"></a>
+
+## Fearless concurrency
+
+[Deep dive: concurrency →](06-concurrency/README.md)
+
+The marker traits `Send` (safe to move to another thread) and `Sync` (safe to share by reference) turn data races into type errors. Scoped threads can borrow local data; threads made with `spawn` need `'static` data, which is where `Arc` and `Mutex` come in.
+
+```rust
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+fn main() {
+    let data: Vec<u64> = (1..=1000).collect();
+
+    // Scoped threads may borrow `data`: they are joined before the scope ends.
+    let total: u64 = thread::scope(|s| {
+        let handles: Vec<_> = data
+            .chunks(250)
+            .map(|chunk| s.spawn(move || chunk.iter().sum::<u64>()))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).sum()
+    });
+    println!("{total}"); // 500500
+
+    // Shared mutable state across 'static threads: Arc + Mutex.
+    let hits = Arc::new(Mutex::new(0));
+    let workers: Vec<_> = (0..4)
+        .map(|_| {
+            let hits = Arc::clone(&hits);
+            thread::spawn(move || *hits.lock().unwrap() += 1)
+        })
+        .collect();
+    for w in workers { w.join().unwrap(); }
+    println!("{}", *hits.lock().unwrap()); // 4
+}
+```
+
+**Quiz:** You move an `Rc<i32>` into `thread::spawn(move || println!("{rc}"))`. What happens?
+
+- **A.** It compiles: the closure owns the only handle
+- **B.** error[E0277]: `Rc<i32>` cannot be sent between threads safely
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0277]: `Rc<i32>` cannot be sent between threads safely
+
+Right. `Rc` uses a non-atomic counter, so it isn't `Send`, and `spawn` requires the closure to be `Send`. Switch to `Arc`.
+
+</details>
+
+### Exercise
+
+Count to 4000 from four threads without a `Mutex`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
+fn main() {
+    let count = AtomicUsize::new(0);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| for _ in 0..1000 { count.fetch_add(1, Ordering::Relaxed); });
+        }
+    });
+    assert_eq!(count.load(Ordering::Relaxed), 4000);
+    println!("ok");
+}
+```
+
+A pure counter needs atomicity but no ordering with other memory, so `Relaxed` is enough. Scoped threads let the closures borrow `count` directly.
+
+</details>
+
+<a id="l7"></a>
+
+## Async Rust
+
+[Deep dive: async →](07-async/README.md)
+
+An `async fn` returns a future: a state machine that does nothing until an executor polls it. `.await` runs futures one after another; `join!` polls several at once on the same task. These examples use tokio.
+
+```rust
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+
+async fn load(name: &str, ms: u64) -> String {
+    sleep(Duration::from_millis(ms)).await; // yields to the runtime, no thread blocked
+    format!("{name} done")
+}
+
+#[tokio::main]
+async fn main() {
+    let start = Instant::now();
+    let a = load("a", 200).await;           // one after the other: about 400 ms
+    let b = load("b", 200).await;
+    println!("{a}, {b} in {:?}", start.elapsed());
+
+    let start = Instant::now();
+    let (a, b) = tokio::join!(load("a", 200), load("b", 200)); // concurrently: about 200 ms
+    println!("{a}, {b} in {:?}", start.elapsed());
+}
+```
+
+**Quiz:** What does this program do?
+
+```rust
+async fn hello() { println!("hello"); }
+#[tokio::main]
+async fn main() {
+    hello();
+    println!("after");
+}
+```
+
+- **A.** Prints `hello` then `after`
+- **B.** Warns "unused implementer of `Future` that must be used" and prints only `after`
+- **C.** error: `hello()` must be awaited
+
+<details>
+<summary>Answer</summary>
+
+**B.** Warns "unused implementer of `Future` that must be used" and prints only `after`
+
+Right. Calling an async fn only builds the future. It's dropped unpolled, so its body never runs, and rustc notes that futures do nothing unless you `.await` or poll them.
+
+</details>
+
+### Exercise
+
+Three calls to `fetch` each sleep 150 ms. Get all three results in under 300 ms.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+use std::time::{Duration, Instant};
+use tokio::time::sleep;
+async fn fetch(id: u32) -> u32 { sleep(Duration::from_millis(150)).await; id * 10 }
+#[tokio::main]
+async fn main() {
+    let start = Instant::now();
+    let (a, b, c) = tokio::join!(fetch(1), fetch(2), fetch(3));
+    assert_eq!(a + b + c, 60);
+    assert!(start.elapsed() < Duration::from_millis(300));
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l8"></a>
+
+## Macros
+
+[Deep dive: macros →](08-macros/README.md)
+
+`macro_rules!` matches token patterns with fragment specifiers like `$k:expr` and repeats with `$( ... ),*`. Procedural macros (derive, attribute, function-like) are compiler plugins that take and return token streams, usually written with syn and quote.
+
+```rust
+use std::collections::HashMap;
+
+macro_rules! hashmap {
+    ($($k:expr => $v:expr),* $(,)?) => {{
+        let mut m = HashMap::new();
+        $( m.insert($k, $v); )*
+        m
+    }};
+}
+
+fn main() {
+    let ages = hashmap! { "ana" => 31, "ben" => 27, };
+    println!("{}", ages["ben"]); // 27
+}
+```
+
+**Quiz:** What happens?
+
+```rust
+macro_rules! make_x {
+    () => { let x = 1; };
+}
+fn main() {
+    make_x!();
+    println!("{x}");
+}
+```
+
+- **A.** Prints `1`
+- **B.** error[E0425]: cannot find value `x` in this scope
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0425]: cannot find value `x` in this scope
+
+Right. That's hygiene: a local variable introduced by a macro lives in the macro's syntax context and is invisible to the caller. Pass the name in, `make_x!(x)` with `$name:ident`, to share it.
+
+</details>
+
+### Exercise
+
+Write `max!` taking one or more expressions, evaluating each only once.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+macro_rules! max {
+    ($x:expr) => { $x };
+    ($x:expr, $($rest:expr),+) => {{
+        let a = $x;
+        let b = max!($($rest),+);
+        if a > b { a } else { b }
+    }};
+}
+fn main() {
+    assert_eq!(max!(3), 3);
+    assert_eq!(max!(3, 9, 2), 9);
+    assert_eq!(max!(1.5, -2.0), 1.5);
+    println!("ok");
+}
+```
+
+</details>
+
+<a id="l9"></a>
+
+## Unsafe Rust and FFI
+
+[Deep dive: unsafe and FFI →](09-unsafe-ffi/README.md)
+
+`unsafe` doesn't switch off the borrow checker. It unlocks a few operations the compiler can't check, such as dereferencing raw pointers, and makes you responsible for upholding the rules. The goal is a small unsafe core behind a safe API, with a SAFETY comment saying why it's sound.
+
+```rust
+fn split_at_mut<T>(v: &mut [T], mid: usize) -> (&mut [T], &mut [T]) {
+    let len = v.len();
+    assert!(mid <= len);
+    let p = v.as_mut_ptr();
+    // SAFETY: p is valid for len elements, and the two ranges
+    // [0, mid) and [mid, len) do not overlap, so the two &mut never alias.
+    unsafe {
+        (
+            std::slice::from_raw_parts_mut(p, mid),
+            std::slice::from_raw_parts_mut(p.add(mid), len - mid),
+        )
+    }
+}
+
+fn main() {
+    let mut nums = [1, 2, 3, 4, 5];
+    let (a, b) = split_at_mut(&mut nums, 2);
+    a[0] = 10;
+    b[0] = 30;
+    println!("{nums:?}"); // [10, 2, 30, 4, 5]
+}
+```
+
+**Quiz:** What happens?
+
+```rust
+fn main() {
+    let x = 5;
+    let p = &raw const x;
+    println!("{}", *p);
+}
+```
+
+- **A.** error[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+- **B.** error: creating a raw pointer requires an unsafe block
+- **C.** Prints `5`
+
+<details>
+<summary>Answer</summary>
+
+**A.** error[E0133]: dereference of raw pointer is unsafe and requires unsafe block
+
+Right. Making a raw pointer, here with `&raw const`, is safe. Only reading or writing through it needs `unsafe`.
+
+</details>
+
+### Exercise
+
+Swap two `i32` values through raw pointers inside a safe function, with a SAFETY comment.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+fn swap_raw(a: &mut i32, b: &mut i32) {
+    let pa: *mut i32 = a;
+    let pb: *mut i32 = b;
+    // SAFETY: both pointers come from live, distinct &mut, so they are
+    // valid, aligned and do not alias.
+    unsafe {
+        let tmp = *pa;
+        *pa = *pb;
+        *pb = tmp;
+    }
+}
+fn main() {
+    let (mut x, mut y) = (1, 2);
+    swap_raw(&mut x, &mut y);
+    assert_eq!((x, y), (2, 1));
+    println!("ok");
+}
+```
+
+</details>
+
+---
+
+## Suggested order
+
+The deep dives build on each other in the order above: lifetimes feed into traits and trait objects, closures lead into smart pointers, and Send and Sync from the concurrency page explain the errors tokio::spawn gives on the async page. Each deep dive ends with a link to the next.
+
+[Back to Rust Basics](../01-basics/README.md)
+
+[Start: Lifetimes in depth](01-lifetimes/README.md)
+
+[Next part: Rust Design Patterns](../03-patterns/README.md)
