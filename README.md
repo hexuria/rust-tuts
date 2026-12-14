@@ -45,7 +45,7 @@ Work through the parts in order: later lessons assume earlier ones.
 
 ### [Part 1: Rust Basics](course/01-basics/README.md)
 
-Bindings, types, functions, control flow, ownership, borrowing, structs and enums, error handling.
+Bindings, types, functions, control flow, ownership, borrowing, structs and enums, error handling, collections, a first look at traits and generics, modules and Cargo, testing and documentation.
 
 | # | Lesson | Package |
 |---|---|---|
@@ -57,10 +57,14 @@ Bindings, types, functions, control flow, ownership, borrowing, structs and enum
 | 6 | [Borrowing and references](course/01-basics/06-borrowing/README.md) | `basics-06-borrowing` |
 | 7 | [Structs, enums and pattern matching](course/01-basics/07-structs-enums/README.md) | `basics-07-structs-enums` |
 | 8 | [Option, Result and error handling](course/01-basics/08-errors/README.md) | `basics-08-errors` |
+| 9 | [Collections: Vec, String and HashMap](course/01-basics/09-collections/README.md) | `basics-09-collections` |
+| 10 | [Traits and generics, a first look](course/01-basics/10-traits-generics/README.md) | `basics-10-traits-generics` |
+| 11 | [Modules, crates and Cargo](course/01-basics/11-modules-cargo/README.md) | `basics-11-modules-cargo` |
+| 12 | [Testing and documentation](course/01-basics/12-testing/README.md) | `basics-12-testing` |
 
 ### [Part 2: Advanced Rust](course/02-advanced/README.md)
 
-Lifetimes, traits and generics, trait objects, closures and iterators, smart pointers, concurrency, async with tokio, macros, unsafe and FFI.
+Lifetimes, traits and generics, trait objects, closures and iterators, smart pointers, concurrency, async with tokio, macros, unsafe and FFI, Cargo features and build scripts, no_std, memory layout and performance.
 
 | # | Lesson | Package |
 |---|---|---|
@@ -73,10 +77,13 @@ Lifetimes, traits and generics, trait objects, closures and iterators, smart poi
 | 7 | [Async Rust, from poll to production](course/02-advanced/07-async/README.md) | `advanced-07-async` |
 | 8 | [Macros: from macro_rules to derive](course/02-advanced/08-macros/README.md) | `advanced-08-macros` |
 | 9 | [Unsafe Rust and FFI](course/02-advanced/09-unsafe-ffi/README.md) | `advanced-09-unsafe-ffi` |
+| 10 | [Cargo features, cfg and build scripts](course/02-advanced/10-cargo-features/README.md) | `advanced-10-cargo-features` |
+| 11 | [no_std, core and alloc](course/02-advanced/11-no-std/README.md) | `advanced-11-no-std` |
+| 12 | [Memory layout and performance](course/02-advanced/12-performance/README.md) | `advanced-12-performance` |
 
 ### [Part 3: Rust Design Patterns](course/03-patterns/README.md)
 
-Newtype, builder, typestate, RAII, strategy, state machines, command, observer, visitor, extension and sealed traits.
+Newtype, builder, typestate, RAII, strategy, state machines, command, observer, visitor, extension and sealed traits, error handling, arenas and index-based graphs, actors.
 
 | # | Lesson | Package |
 |---|---|---|
@@ -90,6 +97,9 @@ Newtype, builder, typestate, RAII, strategy, state machines, command, observer, 
 | 8 | [Observer: callbacks, Weak and channels](course/03-patterns/08-observer/README.md) | `patterns-08-observer` |
 | 9 | [Visitor and enum dispatch](course/03-patterns/09-visitor/README.md) | `patterns-09-visitor` |
 | 10 | [Extension and sealed traits](course/03-patterns/10-extension/README.md) | `patterns-10-extension` |
+| 11 | [Error handling patterns](course/03-patterns/11-errors/README.md) | `patterns-11-errors` |
+| 12 | [Arenas and index-based graphs](course/03-patterns/12-arena/README.md) | `patterns-12-arena` |
+| 13 | [Actors and message passing](course/03-patterns/13-actors/README.md) | `patterns-13-actors` |
 
 ## Commands
 
@@ -103,7 +113,7 @@ Newtype, builder, typestate, RAII, strategy, state machines, command, observer, 
 | Validate the whole course (what CI runs) | `cargo xtask check` |
 | See a snippet's real compiler error | `rustc --edition 2024 course/<part>/<lesson>/snippets/<name>.rs` |
 
-The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; everything else uses only the standard library. The unsafe/FFI lesson has two C interop demos in `course/02-advanced/09-unsafe-ffi/c/` (`sh course/02-advanced/09-unsafe-ffi/c/run.sh`, needs a C compiler).
+The async lesson uses tokio 1.54 and the macros lesson uses syn 2 and quote; everything else uses only the standard library. The Cargo features lesson has its own extra features and a `build.rs`, and the no_std lesson's library is itself `#![no_std]`. The unsafe/FFI lesson has two C interop demos in `course/02-advanced/09-unsafe-ffi/c/` (`sh course/02-advanced/09-unsafe-ffi/c/run.sh`, needs a C compiler).
 
 ## How the course is validated
 

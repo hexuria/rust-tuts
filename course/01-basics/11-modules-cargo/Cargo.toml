@@ -1,0 +1,12 @@
+[package]
+name = "basics-11-modules-cargo"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Modules, crates and Cargo"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-11-modules-cargo --features solutions
+solutions = []
+
+[dependencies]

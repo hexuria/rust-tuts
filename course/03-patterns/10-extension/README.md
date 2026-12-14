@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 10 of 10*
+*Rust Design Patterns · Deep dive 10 of 13*
 
 # Extension and sealed traits
 
@@ -1779,6 +1779,4 @@ Right. That is the payoff of sealing: the only implementations are yours, so a n
 
 Further reading: [Rust API Guidelines: Future proofing (C-SEALED)](https://rust-lang.github.io/api-guidelines/future-proofing.html) · [Rust Design Patterns book](https://rust-unofficial.github.io/patterns/) · [Reference: method call expressions](https://doc.rust-lang.org/reference/expressions/method-call-expr.html) · [Reference: orphan rules](https://doc.rust-lang.org/reference/items/implementations.html#orphan-rules) · [std::prelude](https://doc.rust-lang.org/std/prelude/index.html) · [Edition Guide: Rust 2024 prelude additions](https://doc.rust-lang.org/edition-guide/rust-2024/prelude.html) · [Cargo SemVer compatibility](https://doc.rust-lang.org/cargo/reference/semver.html) · [itertools::Itertools](https://docs.rs/itertools/latest/itertools/trait.Itertools.html) · [anyhow::Context](https://docs.rs/anyhow/latest/anyhow/trait.Context.html)
 
-[Back to the Rust Design Patterns overview](../README.md)
-
-[Back to Advanced Rust](../../02-advanced/README.md)
+[Back to the Rust Design Patterns overview](../README.md) · [Next: Error handling patterns](../11-errors/README.md)

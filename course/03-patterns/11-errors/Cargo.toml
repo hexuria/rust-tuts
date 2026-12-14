@@ -1,0 +1,12 @@
+[package]
+name = "patterns-11-errors"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Error handling patterns"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p patterns-11-errors --features solutions
+solutions = []
+
+[dependencies]

@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 7 of 8*
+*Rust Basics · Deep dive 7 of 12*
 
 # Structs, enums and pattern matching
 

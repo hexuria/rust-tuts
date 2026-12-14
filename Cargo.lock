@@ -64,6 +64,18 @@ name = "advanced-09-unsafe-ffi"
 version = "0.1.0"
 
 [[package]]
+name = "advanced-10-cargo-features"
+version = "0.1.0"
+
+[[package]]
+name = "advanced-11-no-std"
+version = "0.1.0"
+
+[[package]]
+name = "advanced-12-performance"
+version = "0.1.0"
+
+[[package]]
 name = "basics-00-overview"
 version = "0.1.0"
 
@@ -97,6 +109,22 @@ version = "0.1.0"
 
 [[package]]
 name = "basics-08-errors"
+version = "0.1.0"
+
+[[package]]
+name = "basics-09-collections"
+version = "0.1.0"
+
+[[package]]
+name = "basics-10-traits-generics"
+version = "0.1.0"
+
+[[package]]
+name = "basics-11-modules-cargo"
+version = "0.1.0"
+
+[[package]]
+name = "basics-12-testing"
 version = "0.1.0"
 
 [[package]]
@@ -218,6 +246,18 @@ version = "0.1.0"
 
 [[package]]
 name = "patterns-10-extension"
+version = "0.1.0"
+
+[[package]]
+name = "patterns-11-errors"
+version = "0.1.0"
+
+[[package]]
+name = "patterns-12-arena"
+version = "0.1.0"
+
+[[package]]
+name = "patterns-13-actors"
 version = "0.1.0"
 
 [[package]]

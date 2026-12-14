@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 9 of 10*
+*Rust Design Patterns · Deep dive 9 of 13*
 
 # Visitor and enum dispatch
 

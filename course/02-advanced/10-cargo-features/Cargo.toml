@@ -1,0 +1,30 @@
+[package]
+name = "advanced-10-cargo-features"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Cargo features, cfg and build scripts"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-10-cargo-features --features solutions
+solutions = []
+# The features below are the lesson's teaching material (sections 3 and 4).
+default = ["color"]
+color = []
+emoji = ["color"]
+verbose = []
+# Section 4: an anti-pattern. These two are mutually exclusive on purpose;
+# `--features tls-rustls,tls-native` (or `--all-features` with `--examples`)
+# hits the compile_error! in examples/s04_exclusive_features.rs.
+tls-rustls = []
+tls-native = []
+
+[lints.rust]
+# Section 5: declare a custom cfg that is set from outside Cargo (RUSTFLAGS).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(tuts_extra_checks)"] }
+
+[[example]]
+name = "s03_color_banner"
+required-features = ["color"]
+
+[dependencies]

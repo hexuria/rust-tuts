@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 4 of 8*
+*Rust Basics · Deep dive 4 of 12*
 
 # Control flow, properly
 

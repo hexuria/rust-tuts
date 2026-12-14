@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 2 of 10*
+*Rust Design Patterns · Deep dive 2 of 13*
 
 # Builder
 

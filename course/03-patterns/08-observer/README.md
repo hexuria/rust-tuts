@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 8 of 10*
+*Rust Design Patterns · Deep dive 8 of 13*
 
 # Observer: callbacks, Weak and channels
 

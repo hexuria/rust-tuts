@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 6 of 10*
+*Rust Design Patterns · Deep dive 6 of 13*
 
 # State machines
 

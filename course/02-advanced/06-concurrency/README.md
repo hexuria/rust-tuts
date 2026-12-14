@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 6 of 9*
+*Advanced Rust · Deep dive 6 of 12*
 
 # Fearless concurrency
 

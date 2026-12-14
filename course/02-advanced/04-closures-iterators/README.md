@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 4 of 9*
+*Advanced Rust · Deep dive 4 of 12*
 
 # Closures and iterators, from the inside
 

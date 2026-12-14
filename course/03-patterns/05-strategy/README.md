@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 5 of 10*
+*Rust Design Patterns · Deep dive 5 of 13*
 
 # Strategy: traits, closures and enums
 

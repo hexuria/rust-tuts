@@ -1,0 +1,12 @@
+[package]
+name = "advanced-12-performance"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Memory layout and performance"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p advanced-12-performance --features solutions
+solutions = []
+
+[dependencies]

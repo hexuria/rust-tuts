@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 4 of 10*
+*Rust Design Patterns · Deep dive 4 of 13*
 
 # RAII and guards
 

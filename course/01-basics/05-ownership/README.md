@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 5 of 8*
+*Rust Basics · Deep dive 5 of 12*
 
 # Ownership, properly
 

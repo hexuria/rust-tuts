@@ -1,4 +1,4 @@
-*Tutorial · 8 lessons*
+*Tutorial · 12 lessons*
 
 # Rust Basics
 
@@ -12,9 +12,9 @@ Everything here is checked against rustc 1.97 and the 2024 edition. The code on 
 - every block that must fail is in [00-overview/snippets/](00-overview/snippets/), with the error code rustc must report in its header;
 - `cargo xtask check course/01-basics/00-overview` checks them all.
 
-Each deep dive (`01-variables/` to `08-errors/`) is its own package with examples, compile-fail snippets and graded exercises in `src/exercises.rs` that you check with `cargo test -p <package>`; its README starts with a "How to use this lesson" section. Work through them in order: later lessons assume the earlier ones. You can also paste any snippet into the [Rust Playground](https://play.rust-lang.org/).
+Each deep dive (`01-variables/` to `12-testing/`) is its own package with examples, compile-fail snippets and graded exercises in `src/exercises.rs` that you check with `cargo test -p <package>`; its README starts with a "How to use this lesson" section. Work through them in order: later lessons assume the earlier ones. You can also paste any snippet into the [Rust Playground](https://play.rust-lang.org/).
 
-**Sections:** [1 · Variables](#l1) · [2 · Types](#l2) · [3 · Functions](#l3) · [4 · Control flow](#l4) · [5 · Ownership](#l5) · [6 · Borrowing](#l6) · [7 · Structs & enums](#l7) · [8 · Errors](#l8)
+**Sections:** [1 · Variables](#l1) · [2 · Types](#l2) · [3 · Functions](#l3) · [4 · Control flow](#l4) · [5 · Ownership](#l5) · [6 · Borrowing](#l6) · [7 · Structs & enums](#l7) · [8 · Errors](#l8) · [9 · Collections](#l9) · [10 · Traits & generics](#l10) · [11 · Modules & Cargo](#l11) · [12 · Testing](#l12)
 
 <a id="l1"></a>
 
@@ -549,15 +549,366 @@ fn sum_two(a: &str, b: &str) -> Result<i32, ParseIntError> {
 
 </details>
 
+<a id="l9"></a>
+
+## Collections: Vec, String and HashMap
+
+[Deep dive: collections →](09-collections/README.md)
+
+The standard collections own their elements on the heap and grow as needed. `Vec<T>` is a growable list, `String` is growable UTF-8 text (so `len()` counts bytes, not characters), and `HashMap<K, V>` maps keys to values. The entry API inserts-or-updates in one step. A `HashMap` iterates in an unspecified order, so sort before you print.
+
+```rust
+use std::collections::HashMap;
+
+fn main() {
+    let mut v = vec![3, 1, 2];
+    v.push(5);
+    v.sort();
+    println!("{v:?} len {}", v.len());   // [1, 2, 3, 5] len 4
+    println!("{:?}", v.get(10));         // None (v[10] would panic)
+
+    let s = String::from("héllo");
+    println!("{} bytes, {} chars", s.len(), s.chars().count()); // 6 bytes, 5 chars
+
+    let mut counts: HashMap<&str, i32> = HashMap::new();
+    for word in "a b a c a".split_whitespace() {
+        *counts.entry(word).or_insert(0) += 1;
+    }
+    let mut pairs: Vec<(&str, i32)> = counts.into_iter().collect();
+    pairs.sort();                        // HashMap order is unspecified: sort first
+    println!("{pairs:?}");               // [("a", 3), ("b", 1), ("c", 1)]
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s09_collections`
+
+**Quiz:** Does this compile?
+
+```rust
+let mut v = vec![1, 2, 3];
+let first = &v[0];
+v.push(4);
+println!("{first}");
+```
+
+- **A.** Yes: `first` only reads the Vec
+- **B.** No: `push` needs `&mut v` while `first` still borrows it
+
+<details>
+<summary>Answer</summary>
+
+**B.** No: `push` needs `&mut v` while `first` still borrows it
+
+Right. This is error E0502. `push` may reallocate the buffer and move every element, which would leave `first` dangling. Copy the value out instead (`let first = v[0];`), or finish using the reference before the push.
+
+▶ Must fail with E0502: [00-overview/snippets/s09_quiz_push_while_borrowed.rs](00-overview/snippets/s09_quiz_push_while_borrowed.rs)
+
+▶ The fixed version: `cargo run -p basics-00-overview --example s09_quiz_push_while_borrowed`
+
+</details>
+
+### Exercise
+
+Write `fn letter_counts(s: &str) -> BTreeMap<char, usize>` that counts the alphabetic chars of `s`, ASCII-lowercased. A `BTreeMap` keeps the keys sorted, so the result prints the same way every time.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+fn letter_counts(s: &str) -> BTreeMap<char, usize> {
+    let mut counts = BTreeMap::new();
+    for c in s.chars().filter(|c| c.is_alphabetic()) {
+        *counts.entry(c.to_ascii_lowercase()).or_insert(0) += 1;
+    }
+    counts
+}
+// letter_counts("Hello, World"): {'d': 1, 'e': 1, 'h': 1, 'l': 3, 'o': 2, 'r': 1, 'w': 1}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s09_exercise_letter_counts` (with a `main` that calls it)
+
+</details>
+
+<a id="l10"></a>
+
+## Traits and generics
+
+[Deep dive: traits and generics →](10-traits-generics/README.md)
+
+A generic function or type works for many types at once: `T` is a placeholder that each caller fills in. A trait names behaviour that several types can share, and a trait bound such as `T: PartialOrd` says what `T` must be able to do. A trait's default methods give every type that implements it shared code for free.
+
+```rust
+trait Describe {
+    fn name(&self) -> String;
+
+    fn describe(&self) -> String {            // default method
+        format!("this is {}", self.name())
+    }
+}
+
+struct Dog;
+
+impl Describe for Dog {
+    fn name(&self) -> String {
+        String::from("a dog")
+    }
+}
+
+fn largest<T: PartialOrd + Copy>(list: &[T]) -> T {
+    let mut best = list[0];
+    for &x in list {
+        if x > best {
+            best = x;
+        }
+    }
+    best
+}
+
+fn main() {
+    println!("{}", Dog.describe());            // this is a dog
+    println!("{}", largest(&[3, 9, 2]));        // 9
+    println!("{}", largest(&['a', 'z', 'q']));  // z
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s10_traits_generics`
+
+**Quiz:** What happens if you change the bound of `largest` to just `T: Copy`?
+
+- **A.** It still works: every `Copy` type can be compared
+- **B.** Compile error: `>` can't be applied to type `T`
+- **C.** It compiles, then panics on types that can't be compared
+
+<details>
+<summary>Answer</summary>
+
+**B.** Compile error: `>` can't be applied to type `T`
+
+Right. The compiler checks a generic body against its bounds only. Nothing in `T: Copy` promises a `>` operator, so you get ``error[E0369]: binary operation `>` cannot be applied to type `T` ``, with a hint to add `PartialOrd`.
+
+▶ Must fail with E0369: [00-overview/snippets/s10_quiz_no_partialord.rs](00-overview/snippets/s10_quiz_no_partialord.rs)
+
+</details>
+
+### Exercise
+
+Implement `Describe` for `struct Cat { name: String }` so that a cat named Tom describes itself as `this is Tom`. Then write `fn describe_all(items: &[impl Describe]) -> Vec<String>`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+struct Cat {
+    name: String,
+}
+
+impl Describe for Cat {
+    fn name(&self) -> String {
+        self.name.clone()
+    }
+}
+
+fn describe_all(items: &[impl Describe]) -> Vec<String> {
+    let mut out = Vec::new();
+    for item in items {
+        out.push(item.describe());
+    }
+    out
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s10_exercise_describe_all` (with the `Describe` trait, `Dog` and a `main`)
+
+</details>
+
+<a id="l11"></a>
+
+## Modules, crates and Cargo
+
+[Deep dive: modules, crates and Cargo →](11-modules-cargo/README.md)
+
+A crate is one library or executable; Cargo builds packages of crates and fetches their dependencies. Inside a crate, `mod` groups code into a tree of modules. Everything is private to its module (and the modules inside it) until you mark it `pub`, and that includes struct fields. `use` brings a path into scope so you can write a short name.
+
+```rust
+mod library {
+    pub struct Book {
+        pub title: String,
+        isbn: u64, // private: set once, read through a method
+    }
+
+    impl Book {
+        pub fn new(title: &str, isbn: u64) -> Book {
+            Book { title: title.to_string(), isbn }
+        }
+
+        pub fn isbn(&self) -> u64 {
+            self.isbn
+        }
+    }
+
+    pub mod catalog {
+        use super::Book; // a child sees its parent's items through super
+
+        pub fn find(title: &str) -> Option<Book> {
+            (title == "Dune").then(|| Book::new(title, 9780441013593))
+        }
+    }
+}
+
+use library::catalog; // functions: import the module, call catalog::find
+
+fn main() {
+    if let Some(book) = catalog::find("Dune") {
+        println!("{} has ISBN {}", book.title, book.isbn()); // Dune has ISBN 9780441013593
+    }
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s11_modules`
+
+**Quiz:** What happens if `main` builds a book directly, with `library::Book { title: "Dune".to_string(), isbn: 1 }`?
+
+- **A.** It compiles: `Book` is `pub`
+- **B.** Compile error: the `isbn` field is private
+- **C.** It compiles, but `isbn` is ignored
+
+<details>
+<summary>Answer</summary>
+
+**B.** Compile error: the `isbn` field is private
+
+Right. A `pub` struct can still have private fields, and a struct literal outside the module must be able to see every field: ``error[E0451]: field `isbn` of struct `Book` is private``. That is why `Book::new` exists; it runs inside the module, where the field is visible.
+
+▶ Must fail with E0451: [00-overview/snippets/s11_quiz_private_field.rs](00-overview/snippets/s11_quiz_private_field.rs)
+
+</details>
+
+### Exercise
+
+Write a module `counter` with a `pub struct Counter` whose `count` field is private, and `pub` methods `new`, `increment` and `get`, so code outside the module can only add one at a time.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+mod counter {
+    pub struct Counter {
+        count: u32,
+    }
+
+    impl Counter {
+        pub fn new() -> Counter {
+            Counter { count: 0 }
+        }
+
+        pub fn increment(&mut self) {
+            self.count += 1;
+        }
+
+        pub fn get(&self) -> u32 {
+            self.count
+        }
+    }
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s11_exercise_counter` (with a `main` that uses it)
+
+</details>
+
+<a id="l12"></a>
+
+## Testing and documentation
+
+[Deep dive: testing and documentation →](12-testing/README.md)
+
+A test is a function marked `#[test]`; `cargo test` runs them all and reports the ones that panicked. Unit tests live next to the code in a `#[cfg(test)] mod tests` module, which can see private items and is left out of normal builds. Files in `tests/` are integration tests that use only your public API, and code blocks in `///` doc comments of a library are compiled and run as doctests, so examples can't go stale.
+
+```rust
+/// Returns the larger of two numbers.
+fn max2(a: i32, b: i32) -> i32 {
+    if a > b { a } else { b }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_larger() {
+        assert_eq!(max2(3, 7), 7);
+        assert_eq!(max2(-1, -5), -1, "works for negatives too");
+    }
+
+    #[test]
+    #[should_panic(expected = "overflow")]
+    fn overflow_panics_in_debug() {
+        let _ = max2(i32::MAX, 0) + 1;
+    }
+}
+
+fn main() {
+    println!("{}", max2(3, 7)); // 7
+}
+```
+
+▶ Run: `cargo run -p basics-00-overview --example s12_testing`, and run its two tests with `cargo test -p basics-00-overview --example s12_testing`
+
+**Quiz:** `max2` has a bug: it returns the smaller number. What does this print?
+
+```rust
+assert_eq!(max2(3, 7), 7, "max of 3 and 7");
+```
+
+- **A.** Nothing; `assert_eq!` only prints in `cargo test`
+- **B.** A panic message with `max of 3 and 7`, then `left: 3` and `right: 7`
+- **C.** `false`
+
+<details>
+<summary>Answer</summary>
+
+**B.** A panic message with `max of 3 and 7`, then `left: 3` and `right: 7`
+
+Right. `assert_eq!` is an ordinary macro that panics anywhere, and it prints both values (which is why they must implement `Debug`): ``assertion `left == right` failed: max of 3 and 7``, then `left: 3` and `right: 7` on their own lines. Inside `cargo test` the same message appears under the failing test's name.
+
+▶ Run: `cargo run -p basics-00-overview --example s12_quiz_assert_eq_fails` (panics on purpose)
+
+</details>
+
+### Exercise
+
+Write `fn is_leap(year: u32) -> bool` (divisible by 4, except centuries, except every 400 years) and a table-driven test that checks 2024, 2023, 1900 and 2000.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+fn is_leap(year: u32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leap_years() {
+        let cases = [(2024, true), (2023, false), (1900, false), (2000, true)];
+        for (year, expected) in cases {
+            assert_eq!(is_leap(year), expected, "is_leap({year})");
+        }
+    }
+}
+```
+
+▶ Run the test: `cargo test -p basics-00-overview --example s12_exercise_is_leap` (the example also has a `main` that prints the four answers)
+
+</details>
+
 ---
 
 ## Where to go next
 
-The [Advanced Rust tutorial](../02-advanced/README.md) picks up from here: lifetimes in depth, traits and generics, trait objects, closures and iterators, smart pointers, concurrency, async, macros, and unsafe code with FFI, each with its own deep dive. After that, [Rust Design Patterns](../03-patterns/README.md) covers newtype, builder, typestate, RAII guards, strategy, state, command, observer, visitor, and extension and sealed traits.
-
-- Collections: `Vec<T>`, `HashMap<K, V>` and iterators (`map`, `filter`, `collect`).
-- Traits and generics: shared behaviour and `impl Trait`.
-- Lifetimes: naming how long references live.
-- Modules, crates and Cargo workspaces.
+The [Advanced Rust tutorial](../02-advanced/README.md) picks up from here: lifetimes in depth, traits and generics, trait objects, closures and iterators, smart pointers, concurrency, async, macros, and unsafe code with FFI, Cargo features and build scripts, no_std, and memory layout and performance, each with its own deep dive. After that, [Rust Design Patterns](../03-patterns/README.md) covers newtype, builder, typestate, RAII guards, strategy, state, command, observer, visitor, extension and sealed traits, error handling, arenas and index-based graphs, and actors.
 
 Run every example in this repo with `cargo run -p <package> --example <name>`, in the [Rust Playground](https://play.rust-lang.org/), or in a fresh project of your own with `cargo new hello && cd hello && cargo run`.

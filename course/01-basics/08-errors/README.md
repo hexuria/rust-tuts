@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 8 of 8*
+*Rust Basics · Deep dive 8 of 12*
 
 # Option, Result and error handling
 
@@ -892,6 +892,4 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 ---
 
-[Back to the Rust Basics overview](../README.md)
-
-You've finished the Rust Basics deep dives. [Start again: Variables](../01-variables/README.md)
+[Back to the Rust Basics overview](../README.md) · [Next: Collections: Vec, String and HashMap](../09-collections/README.md)

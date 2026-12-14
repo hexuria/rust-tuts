@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 6 of 8*
+*Rust Basics · Deep dive 6 of 12*
 
 # Borrowing and references
 

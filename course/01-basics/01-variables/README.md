@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 1 of 8*
+*Rust Basics · Deep dive 1 of 12*
 
 # Variables, mutability, shadowing and constants
 

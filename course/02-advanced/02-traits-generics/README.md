@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 2 of 9*
+*Advanced Rust · Deep dive 2 of 12*
 
 # Traits and generics, all the way down
 

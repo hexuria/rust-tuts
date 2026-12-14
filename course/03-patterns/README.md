@@ -1,8 +1,8 @@
-*Tutorial · 10 lessons*
+*Tutorial · 13 lessons*
 
 # Rust Design Patterns
 
-The third part of the series, after [Rust Basics](../01-basics/README.md) and [Advanced Rust](../02-advanced/README.md). You already know traits, closures, smart pointers and the borrow checker; this part is about putting them together into designs that hold up. Each lesson here gives you one idea, a code sample, a predict-what-happens quiz and an exercise. Each also links to a deep dive with 14 to 16 quizzes, four graded exercises and a cheat sheet.
+The third part of the series, after [Rust Basics](../01-basics/README.md) and [Advanced Rust](../02-advanced/README.md). You already know traits, closures, smart pointers and the borrow checker; this part is about putting them together into designs that hold up. Each lesson here gives you one idea, a code sample, a predict-what-happens quiz and an exercise. Each also links to a deep dive with 10 to 16 quizzes, four or five graded exercises and a cheat sheet.
 
 Every snippet was compiled with rustc 1.97 on the 2024 edition, using only the standard library. Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024) to experiment.
 
@@ -10,12 +10,12 @@ Every snippet was compiled with rustc 1.97 on the 2024 edition, using only the s
 
 Every code block on this page is real code in the [`00-overview`](00-overview/) crate (package `patterns-00-overview`), checked by the course checker:
 
-- Programs that run are in `00-overview/examples/`, named by lesson (`l01_...` to `l10_...`). Run one with the command under its block, for example `cargo run -p patterns-00-overview --example l01_1_newtype_meters_feet`.
+- Programs that run are in `00-overview/examples/`, named by lesson (`l01_...` to `l13_...`). Run one with the command under its block, for example `cargo run -p patterns-00-overview --example l01_1_newtype_meters_feet`.
 - Quiz programs that must fail to compile are in `00-overview/snippets/`, each with the error code it must produce. Compile one yourself with `rustc --edition 2024 <file>` to see the full message. Quizzes whose program runs are examples (`l04_2_quiz_...`, `l08_2_quiz_...`). Each quiz links its program inside the answer, so the link does not give the answer away.
 - The exercise solutions on this page are runnable examples too (`l01_3_solution_...`). The deep dives have graded exercises with tests.
 - `cargo xtask check course/03-patterns/00-overview` runs every example and checks every snippet against its expected output or error.
 
-**Sections:** [1 · Newtype](#l1) · [2 · Builder](#l2) · [3 · Typestate](#l3) · [4 · RAII and guards](#l4) · [5 · Strategy](#l5) · [6 · State machines](#l6) · [7 · Command and undo](#l7) · [8 · Observer](#l8) · [9 · Visitor](#l9) · [10 · Extension and sealed traits](#l10)
+**Sections:** [1 · Newtype](#l1) · [2 · Builder](#l2) · [3 · Typestate](#l3) · [4 · RAII and guards](#l4) · [5 · Strategy](#l5) · [6 · State machines](#l6) · [7 · Command and undo](#l7) · [8 · Observer](#l8) · [9 · Visitor](#l9) · [10 · Extension and sealed traits](#l10) · [11 · Error handling](#l11) · [12 · Arenas](#l12) · [13 · Actors](#l13)
 
 ## Part 1: types that carry meaning
 
@@ -1093,11 +1093,399 @@ Every method has a default body, so the blanket impl is empty. The `Sized` super
 
 </details>
 
+<a id="l11"></a>
+
+## Error handling patterns
+
+[Deep dive: Error handling patterns →](11-errors/README.md)
+
+The basics covered the mechanics of `Result`, `?` and custom error enums. The patterns are about design. A library error is read by code, so it should be a concrete type callers can match on, ideally `#[non_exhaustive]` or an opaque struct with a `kind()` accessor like `std::io::Error`, so it can evolve without breaking anyone. An application error is read by a person, so a catch-all (`Box<dyn Error + Send + Sync>`, or the anyhow crate) with good context is enough.
+
+Each error's `Display` describes only its own layer, and `source()` links to the cause, so a reporter can walk the chain and print every layer once. At the program's edge the chain becomes a message, a log line, an HTTP status or an exit code. For validation, errors are just values: collect them all into a `Vec` instead of stopping at the first.
+
+```rust
+use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+use std::process::ExitCode;
+
+#[derive(Debug)]
+struct ConfigError { key: &'static str, source: ParseIntError }
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "bad value for `{}`", self.key) // this layer only
+    }
+}
+
+impl Error for ConfigError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> { Some(&self.source) }
+}
+
+fn port(raw: &str) -> Result<u16, ConfigError> {
+    raw.parse().map_err(|source| ConfigError { key: "port", source })
+}
+
+fn main() -> ExitCode {
+    match port("80x") {
+        Ok(p) => { println!("port {p}"); ExitCode::SUCCESS }
+        Err(e) => {
+            let mut msg = e.to_string();
+            let mut cur = e.source();
+            while let Some(cause) = cur {
+                msg += &format!(": {cause}");
+                cur = cause.source();
+            }
+            println!("error: {msg}"); // a real CLI would use eprintln!
+            ExitCode::from(65) // EX_DATAERR
+        }
+    }
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l11_1_error_chain_exit_code` (it prints `` error: bad value for `port`: invalid digit found in string `` and exits with status 65 on purpose)
+
+**Quiz:** `ConfigError` converts from `io::Error`, and `AppError` converts from `ConfigError`. What happens?
+
+```rust
+#[derive(Debug)]
+struct ConfigError(std::io::Error);
+
+#[derive(Debug)]
+struct AppError(ConfigError);
+
+impl From<std::io::Error> for ConfigError { fn from(e: std::io::Error) -> Self { ConfigError(e) } }
+impl From<ConfigError> for AppError { fn from(e: ConfigError) -> Self { AppError(e) } }
+
+fn load() -> Result<String, AppError> {
+    Ok(std::fs::read_to_string("app.toml")?)
+}
+
+fn main() {
+    println!("{}", load().is_ok());
+}
+```
+
+- **A.** It compiles: `?` converts `io::Error` to `ConfigError`, then to `AppError`
+- **B.** Compile error E0277: `?` couldn't convert the error to `AppError`
+- **C.** Compile error E0119: conflicting implementations of `From`
+
+<details>
+<summary>Answer</summary>
+
+**B.** Compile error E0277: `?` couldn't convert the error to `AppError`
+
+Right. `?` calls `From::from` exactly once; conversions never chain. rustc points out that `From<std::io::Error>` is not implemented for `AppError`, though `From<ConfigError>` is. Let each layer convert only from the layer directly below it.
+
+▶ Must fail with E0277: [00-overview/snippets/l11_2_quiz_from_not_transitive.rs](00-overview/snippets/l11_2_quiz_from_not_transitive.rs)
+
+</details>
+
+### Exercise
+
+Write `validate(name: &str, age: &str) -> Result<(String, u8), Vec<String>>` that reports every problem at once: `name: is empty` for a blank name, and for the age either `age: must be a whole number` (it must parse as a `u8` after trimming) or `age: must be at least 13`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+fn validate(name: &str, age: &str) -> Result<(String, u8), Vec<String>> {
+    let mut errors = Vec::new();
+    if name.trim().is_empty() {
+        errors.push("name: is empty".to_string());
+    }
+    let age = match age.trim().parse::<u8>() {
+        Ok(a) if a >= 13 => Some(a),
+        Ok(_) => { errors.push("age: must be at least 13".to_string()); None }
+        Err(_) => { errors.push("age: must be a whole number".to_string()); None }
+    };
+    match age {
+        Some(age) if errors.is_empty() => Ok((name.trim().to_string(), age)),
+        _ => Err(errors),
+    }
+}
+
+fn main() {
+    println!("{:?}", validate("Ada", "36"));
+    println!("{:?}", validate("", "9"));
+    println!("{:?}", validate("Bo", "old"));
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l11_3_solution_collect_errors`
+
+Every check pushes into the list instead of returning, so a blank name and a bad age are reported together. The age check produces an `Option`, so the final `match` builds the result only when every check passed.
+
+</details>
+
+## Part 4: data and concurrency without shared ownership
+
+<a id="l12"></a>
+
+## Arenas and index-based graphs
+
+[Deep dive: Arenas and index-based graphs →](12-arena/README.md)
+
+Trees with parent links, doubly linked lists and graphs with cycles give a node more than one owner, which single ownership forbids. `Rc<RefCell<T>>` plus `Weak` can express it, at the cost of an allocation, two counters and a runtime borrow flag per node. The idiomatic alternative is an arena: one struct owns all nodes in a `Vec`, and links are indices wrapped in a newtype like `NodeId(u32)`. Ownership is a tree again, cycles cost nothing, and algorithms use `Vec<bool>` visited sets and plain `Copy` ids.
+
+The catch is that the borrow checker no longer tracks the links. Removing nodes leaves stale ids behind, which generational indices (an index plus a counter that changes on every reuse) turn into detectable `None`s. That is the design of the slotmap crate and of entity ids in an ECS.
+
+```rust
+use std::collections::VecDeque;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NodeId(u32);
+
+#[derive(Default)]
+struct Graph { names: Vec<&'static str>, adj: Vec<Vec<NodeId>> }
+
+impl Graph {
+    fn add(&mut self, name: &'static str) -> NodeId {
+        self.names.push(name);
+        self.adj.push(Vec::new());
+        NodeId(self.names.len() as u32 - 1)
+    }
+    fn link(&mut self, a: NodeId, b: NodeId) { self.adj[a.0 as usize].push(b); }
+
+    /// Hop distance from `start` to every node, by breadth-first search.
+    fn distances(&self, start: NodeId) -> Vec<Option<u32>> {
+        let mut dist = vec![None; self.names.len()];
+        dist[start.0 as usize] = Some(0);
+        let mut queue = VecDeque::from([start]);
+        while let Some(n) = queue.pop_front() {
+            for &m in &self.adj[n.0 as usize] {
+                if dist[m.0 as usize].is_none() {
+                    dist[m.0 as usize] = Some(dist[n.0 as usize].unwrap() + 1);
+                    queue.push_back(m);
+                }
+            }
+        }
+        dist
+    }
+}
+
+fn main() {
+    let mut g = Graph::default();
+    let (a, b, c) = (g.add("a"), g.add("b"), g.add("c"));
+    g.add("d"); // never linked
+    g.link(a, b);
+    g.link(b, c);
+    g.link(c, a); // a cycle: no Rc, no Weak, no RefCell
+    println!("{:?}", g.distances(a)); // [Some(0), Some(1), Some(2), None]
+    println!("{:?}", g.adj[c.0 as usize]); // [NodeId(0)]
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l12_1_arena_graph`
+
+**Quiz:** Two nodes of an arena need to change at the same time. What happens?
+
+```rust
+struct Node { score: i32 }
+
+fn main() {
+    let mut nodes = vec![Node { score: 10 }, Node { score: 0 }];
+    let a = &mut nodes[0];
+    let b = &mut nodes[1];
+    a.score -= 5;
+    b.score += 5;
+}
+```
+
+- **A.** It compiles: the two indices are different, so the borrows do not overlap
+- **B.** Compile error E0499: cannot borrow `nodes` as mutable more than once at a time
+- **C.** It compiles, then panics with `already borrowed`
+
+<details>
+<summary>Answer</summary>
+
+**B.** Compile error E0499: cannot borrow `nodes` as mutable more than once at a time
+
+Right. Indices are runtime values, so the compiler treats any `&mut nodes[i]` as a borrow of the whole `Vec`. The fixes are `nodes.get_disjoint_mut([0, 1])` (stable since Rust 1.86, returns an error for equal indices), `split_at_mut`, or reading `Copy` values first and writing afterwards.
+
+▶ Must fail with E0499: [00-overview/snippets/l12_2_quiz_two_mut_nodes.rs](00-overview/snippets/l12_2_quiz_two_mut_nodes.rs)
+
+</details>
+
+### Exercise
+
+Write `transpose`, which reverses every edge of a graph stored as adjacency lists (`Vec<Vec<usize>>`): the result's list for node `v` holds every `u` with an edge `u -> v`, in ascending order of `u`. It answers "who points at me?" without scanning every edge each time.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+fn transpose(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut rev = vec![Vec::new(); adj.len()];
+    for (from, targets) in adj.iter().enumerate() {
+        for &to in targets {
+            rev[to].push(from);
+        }
+    }
+    rev
+}
+
+fn main() {
+    let adj = vec![vec![1, 2], vec![2], vec![0]];
+    assert_eq!(transpose(&adj), vec![vec![2], vec![0], vec![0, 1]]);
+    assert_eq!(transpose(&transpose(&adj)), adj);
+    assert!(transpose(&[]).is_empty());
+    println!("ok");
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l12_3_solution_transpose`
+
+Walking the sources in index order makes every reversed list come out sorted, so transposing twice gives back the original graph when its lists were sorted. Keep both directions when an algorithm needs predecessors and successors; they are just two `Vec`s indexed by the same ids.
+
+</details>
+
+<a id="l13"></a>
+
+## Actors and message passing
+
+[Deep dive: Actors and message passing →](13-actors/README.md)
+
+An actor is a thread (or async task) that owns its state outright and changes it only by handling messages from its mailbox, one at a time. Because no other thread can reach the state, it needs no `Mutex`, and because messages are handled in order, every message is atomic with respect to the others.
+
+The idiomatic shape has three parts: a private message `enum`, a loop over the channel's `Receiver`, and a cloneable handle struct that wraps the `Sender` and offers typed methods. A method that only queues a message is a *tell*; a method that needs an answer is an *ask*, and it sends a reply channel inside the message and waits on it. The loop ends when every `Sender` (every handle) has been dropped.
+
+```rust
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+
+enum Msg { Add(u64), Get(Sender<u64>) }
+
+#[derive(Clone)]
+struct Counter { tx: Sender<Msg> }
+
+impl Counter {
+    fn spawn() -> Counter {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut total = 0; // owned by this thread alone: no Mutex
+            for msg in rx {
+                match msg {
+                    Msg::Add(n) => total += n,
+                    Msg::Get(reply) => { let _ = reply.send(total); }
+                }
+            }
+        });
+        Counter { tx }
+    }
+    fn add(&self, n: u64) { self.tx.send(Msg::Add(n)).unwrap(); } // tell
+    fn get(&self) -> u64 { // ask
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.tx.send(Msg::Get(reply_tx)).unwrap();
+        reply_rx.recv().unwrap()
+    }
+}
+
+fn main() {
+    let counter = Counter::spawn();
+    let workers: Vec<_> = (1..=3)
+        .map(|i| { let c = counter.clone(); thread::spawn(move || c.add(i)) })
+        .collect();
+    for w in workers { w.join().unwrap(); }
+    println!("{}", counter.get()); // 6
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l13_1_actor_counter`
+
+**Quiz:** What happens when you call `total()`?
+
+```rust
+use std::sync::mpsc;
+use std::thread;
+
+fn total() -> u32 {
+    let (tx, rx) = mpsc::channel::<u32>();
+    let actor = thread::spawn(move || rx.iter().sum::<u32>());
+    for n in 1..=3 { tx.send(n).unwrap(); }
+    actor.join().unwrap()
+}
+```
+
+- **A.** Returns 6
+- **B.** It blocks forever
+- **C.** It panics, because `join` is called while the channel is open
+
+<details>
+<summary>Answer</summary>
+
+**B.** It blocks forever
+
+Right. The actor sums the three numbers, then waits in `rx.iter()` for more, because `tx` is still alive in `total`. `total` meanwhile waits in `join`. Add `drop(tx);` before `join` (or send an explicit shutdown message) and it returns 6. The example runs `total()` on a helper thread and reports that it is still blocked after 500 ms.
+
+▶ Run: `cargo run -p patterns-00-overview --example l13_2_quiz_join_without_drop`
+
+</details>
+
+### Exercise
+
+Write a `Stack` actor over `Vec<i32>` with a cloneable handle: `push(n)` is a tell, `pop()` is an ask returning `Option<i32>`. `Stack::spawn()` returns the handle and the actor's `JoinHandle`, and joining after every handle is dropped returns the items left on the stack.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+use std::sync::mpsc::{self, Sender};
+use std::thread::{self, JoinHandle};
+
+enum Msg { Push(i32), Pop(Sender<Option<i32>>) }
+
+#[derive(Clone)]
+struct Stack { tx: Sender<Msg> }
+
+impl Stack {
+    fn spawn() -> (Stack, JoinHandle<Vec<i32>>) {
+        let (tx, rx) = mpsc::channel();
+        let actor = thread::spawn(move || {
+            let mut items = Vec::new();
+            for msg in rx {
+                match msg {
+                    Msg::Push(n) => items.push(n),
+                    Msg::Pop(reply) => { let _ = reply.send(items.pop()); }
+                }
+            }
+            items // returned once every handle is dropped
+        });
+        (Stack { tx }, actor)
+    }
+    fn push(&self, n: i32) { self.tx.send(Msg::Push(n)).unwrap(); }
+    fn pop(&self) -> Option<i32> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.tx.send(Msg::Pop(reply_tx)).unwrap();
+        reply_rx.recv().unwrap()
+    }
+}
+
+fn main() {
+    let (stack, actor) = Stack::spawn();
+    let other = stack.clone();
+    stack.push(1);
+    stack.push(2);
+    other.push(3);
+    assert_eq!(other.pop(), Some(3));
+    drop(stack);
+    drop(other); // the last handle: the actor's loop ends
+    assert_eq!(actor.join().unwrap(), vec![1, 2]);
+    println!("ok");
+}
+```
+
+▶ Run: `cargo run -p patterns-00-overview --example l13_3_solution_stack_actor`
+
+`other.push(3)` and `other.pop()` come from the same thread, so they reach the actor in that order and the pop sees 3. Dropping the last handle closes the mailbox, the `for` loop ends, and the thread returns its state through `join`.
+
+</details>
+
 ---
 
 ## Suggested order
 
-The pages build on each other, so reading them in order pays off. Newtype and Builder introduce the ideas that Typestate combines: wrapper types that carry meaning, and construction that moves checks to compile time. RAII returns in Observer, where a subscription handle unsubscribes when dropped. Strategy, State machines, Command and Visitor each compare the same three tools (enums, closures and trait objects) on a different problem, so the trade-offs become familiar. Extension and sealed traits close the tutorial with API design: how to add methods to types you do not own and how to keep a public trait free to evolve.
+The pages build on each other, so reading them in order pays off. Newtype and Builder introduce the ideas that Typestate combines: wrapper types that carry meaning, and construction that moves checks to compile time. RAII returns in Observer, where a subscription handle unsubscribes when dropped. Strategy, State machines, Command and Visitor each compare the same three tools (enums, closures and trait objects) on a different problem, so the trade-offs become familiar. Extension and sealed traits turn to API design: how to add methods to types you do not own and how to keep a public trait free to evolve. Error handling patterns continue that theme with error types that can evolve too. Arenas and actors close the tutorial with two ways to structure larger programs without shared ownership: index-based data for graphs, and message passing for state that many threads touch.
 
 [Back to Advanced Rust](../02-advanced/README.md)
 

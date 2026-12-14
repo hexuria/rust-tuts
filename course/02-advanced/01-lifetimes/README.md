@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 1 of 9*
+*Advanced Rust · Deep dive 1 of 12*
 
 # Lifetimes in depth
 

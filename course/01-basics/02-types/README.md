@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 2 of 8*
+*Rust Basics · Deep dive 2 of 12*
 
 # Basic types, properly
 

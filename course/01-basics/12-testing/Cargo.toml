@@ -1,0 +1,15 @@
+[package]
+name = "basics-12-testing"
+version = "0.1.0"
+edition.workspace = true
+publish = false
+description = "Testing and documentation"
+
+[features]
+# Swap the exercise stubs for the reference solutions: cargo test -p basics-12-testing --features solutions
+solutions = []
+# Compile src/demo/failing.rs, a set of tests that fail on purpose so you can read real failure output:
+# cargo test -p basics-12-testing --features failing-demo --lib failing
+failing-demo = []
+
+[dependencies]

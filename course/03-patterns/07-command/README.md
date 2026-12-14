@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 7 of 10*
+*Rust Design Patterns · Deep dive 7 of 13*
 
 # Command and undo
 

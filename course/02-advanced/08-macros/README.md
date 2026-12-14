@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 8 of 9*
+*Advanced Rust · Deep dive 8 of 12*
 
 # Macros: from macro\_rules to derive
 

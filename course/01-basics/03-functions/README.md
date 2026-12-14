@@ -1,4 +1,4 @@
-*Rust Basics · Deep dive 3 of 8*
+*Rust Basics · Deep dive 3 of 12*
 
 # Functions and expressions
 

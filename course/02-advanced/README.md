@@ -1,8 +1,8 @@
-*Tutorial · 9 lessons*
+*Tutorial · 12 lessons*
 
 # Advanced Rust
 
-The sequel to [Rust Basics](../01-basics/README.md). Each lesson is one idea, a code sample, a "predict what happens" quiz and an exercise, with a deep dive behind it that goes all the way down: 14 to 16 quizzes, four graded exercises and a cheat sheet per topic.
+The sequel to [Rust Basics](../01-basics/README.md). Each lesson is one idea, a code sample, a "predict what happens" quiz and an exercise, with a deep dive behind it that goes all the way down: 14 to 16 quizzes, four or five graded exercises and a cheat sheet per topic.
 
 Every snippet was compiled with rustc 1.97 on the 2024 edition (the async examples against tokio 1.54). Paste any of them into the [Rust Playground](https://play.rust-lang.org/?edition=2024). When you finish, carry on with [Rust Design Patterns](../03-patterns/README.md).
 
@@ -16,7 +16,7 @@ Every code block below is real code in the [`00-overview`](00-overview/) crate (
 
 `cargo xtask check course/02-advanced/00-overview` runs every example, checks its recorded output, and checks that every snippet fails with the stated error.
 
-**Sections:** [1 · Lifetimes](#l1) · [2 · Traits](#l2) · [3 · Trait objects](#l3) · [4 · Closures](#l4) · [5 · Smart pointers](#l5) · [6 · Concurrency](#l6) · [7 · Async](#l7) · [8 · Macros](#l8) · [9 · Unsafe](#l9)
+**Sections:** [1 · Lifetimes](#l1) · [2 · Traits](#l2) · [3 · Trait objects](#l3) · [4 · Closures](#l4) · [5 · Smart pointers](#l5) · [6 · Concurrency](#l6) · [7 · Async](#l7) · [8 · Macros](#l8) · [9 · Unsafe](#l9) · [10 · Features & cfg](#l10) · [11 · no_std](#l11) · [12 · Performance](#l12)
 
 <a id="l1"></a>
 
@@ -762,11 +762,283 @@ fn main() {
 
 </details>
 
+<a id="l10"></a>
+
+## Cargo features, cfg and build scripts
+
+[Deep dive: Cargo features, cfg and build scripts →](10-cargo-features/README.md)
+
+`#[cfg(predicate)]` deletes an item before type checking when the predicate is false; `cfg!(predicate)` is just a `true` or `false` value, so both branches still compile. Cargo features become `feature = "name"` cfgs, are unified across the dependency graph (one copy of a crate, the union of all requested features) and must therefore be additive. Build scripts run on the host before the crate compiles and can set cfgs, environment variables for `env!`, and generate code into `OUT_DIR`.
+
+```rust
+#[cfg(unix)]
+fn family() -> &'static str { "unix" }
+
+#[cfg(windows)]
+fn family() -> &'static str { "windows" }
+
+#[cfg(not(any(unix, windows)))]
+fn family() -> &'static str { "other" }
+
+fn main() {
+    println!("{}", family());                    // unix
+    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    println!("{build}");                          // debug (plain cargo run)
+    println!("{}", env!("CARGO_PKG_NAME"));       // advanced-00-overview
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s10a_cfg_and_cfg_macro` (the first line is `unix` on Linux and macOS)
+
+**Quiz:** Built without the `fast` feature, what happens?
+
+```rust
+#[cfg(feature = "fast")]
+fn turbo() -> u32 { 2 }
+
+fn main() {
+    let n = if cfg!(feature = "fast") { turbo() } else { 1 };
+    println!("{n}");
+}
+```
+
+▶ Must fail with E0425: [00-overview/snippets/s10b_quiz_cfg_macro_keeps_code.rs](00-overview/snippets/s10b_quiz_cfg_macro_keeps_code.rs)
+
+- **A.** Prints `1`
+- **B.** error[E0425]: cannot find function `turbo` in this scope
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0425]: cannot find function `turbo` in this scope
+
+Right. `cfg!` does not remove the dead branch, it only evaluates to `false`, so the call to the configured-out `turbo` must still resolve. Put `#[cfg(feature = "fast")]` on the code that uses it instead.
+
+</details>
+
+### Exercise
+
+Make a struct derive `Debug` only in debug builds with `cfg_attr`, and print it only where that derive exists, so the program builds with and without `--release`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+#[cfg_attr(debug_assertions, derive(Debug))]
+struct Config { retries: u32 }
+
+fn main() {
+    let c = Config { retries: 3 };
+    println!("retries = {}", c.retries);
+    #[cfg(debug_assertions)]
+    println!("{c:?}");
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s10c_exercise_debug_only_derive`
+
+</details>
+
+<a id="l11"></a>
+
+## no_std, core and alloc
+
+[Deep dive: no_std, core and alloc →](11-no-std/README.md)
+
+The standard library is three layers. `core` needs nothing (no heap, no OS), `alloc` adds `Vec`, `String`, `Box` and `BTreeMap` once there is an allocator, and `std` adds the operating system: files, threads, `HashMap`, `println!`. A `#![no_std]` crate keeps only `core` (plus `alloc` if it asks with `extern crate alloc;`), which is how firmware and portable libraries are written. `core::fmt::Write` still lets you format into a fixed buffer.
+
+```rust
+#![no_std]
+extern crate alloc;
+extern crate std; // only for println! in this demo
+
+use alloc::collections::BTreeMap;
+use core::fmt::Write;
+use std::println;
+
+struct Buf { bytes: [u8; 32], len: usize }
+
+impl Write for Buf {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let end = self.len + s.len();
+        let dest = self.bytes.get_mut(self.len..end).ok_or(core::fmt::Error)?;
+        dest.copy_from_slice(s.as_bytes());
+        self.len = end;
+        Ok(())
+    }
+}
+
+fn main() {
+    // core only: format into a stack buffer, no heap.
+    let mut buf = Buf { bytes: [0; 32], len: 0 };
+    let celsius = 21;
+    write!(buf, "temp={celsius}C").unwrap();
+    println!("{}", core::str::from_utf8(&buf.bytes[..buf.len]).unwrap()); // temp=21C
+
+    // alloc: collections, but no HashMap (its random seed needs std).
+    let mut counts = BTreeMap::new();
+    for w in ["led", "fan", "led"] {
+        *counts.entry(w).or_insert(0) += 1;
+    }
+    println!("{counts:?}"); // {"fan": 1, "led": 2}
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s11a_stack_format_and_btreemap`
+
+**Quiz:** What happens when this `#![no_std]` library is compiled?
+
+```rust
+#![no_std]
+
+pub fn distance(x: f64, y: f64) -> f64 {
+    (x * x + y * y).sqrt()
+}
+```
+
+- **A.** It compiles: `sqrt` is a CPU instruction, so it is in `core`
+- **B.** error[E0599]: no method named `sqrt` found for type `f64` in the current scope
+- **C.** It compiles, but fails to link without a math library
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0599]: no method named `sqrt` found for type `f64` in the current scope
+
+Right. Float functions such as `sqrt`, `floor` and `sin` are added by `std`, which forwards them to the platform's math library. `abs`, `min`, `max` and `clamp` are in `core`. In no_std code, use the `libm` crate.
+
+▶ Must fail with E0599: [00-overview/snippets/s11b_quiz_sqrt_no_std.rs](00-overview/snippets/s11b_quiz_sqrt_no_std.rs)
+
+</details>
+
+### Exercise
+
+Write `fn u16_to_str(n: u16, buf: &mut [u8; 5]) -> &str` using only `core`: no `format!`, no `String`.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+// Uses only core: no format!, no String, no heap.
+fn u16_to_str(n: u16, buf: &mut [u8; 5]) -> &str {
+    let mut i = buf.len();
+    let mut n = n;
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 { break; }
+    }
+    core::str::from_utf8(&buf[i..]).unwrap()
+}
+
+fn main() {
+    let mut buf = [0u8; 5];
+    assert_eq!(u16_to_str(0, &mut buf), "0");
+    assert_eq!(u16_to_str(8080, &mut buf), "8080");
+    assert_eq!(u16_to_str(u16::MAX, &mut buf), "65535");
+    println!("ok");
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s11c_exercise_digits`
+
+</details>
+
+<a id="l12"></a>
+
+## Memory layout and performance
+
+[Deep dive: memory layout and performance →](12-performance/README.md)
+
+Every type has a size and an alignment, and the compiler adds padding to keep fields aligned. Without a `repr` attribute it may reorder fields to save space; `#[repr(C)]` keeps declaration order. Enums hide their tag in a niche (a bit pattern the payload can never hold) when there is one. On the heap side, the cheapest allocation is the one you never make: size buffers up front and reuse them. All sizes here are for a 64-bit target.
+
+```rust
+use std::num::NonZeroU32;
+
+#[allow(dead_code)]
+#[repr(C)]
+struct InOrder { a: u8, b: u32, c: u16 } // C layout: declaration order, padded
+
+#[allow(dead_code)]
+struct Rusty { a: u8, b: u32, c: u16 } // the compiler may reorder fields
+
+fn main() {
+    println!("{} {}", size_of::<InOrder>(), size_of::<Rusty>()); // 12 8
+    println!("{} {}", size_of::<Option<u32>>(), size_of::<Option<NonZeroU32>>()); // 8 4: zero is the niche
+
+    let mut v = Vec::with_capacity(1000); // one allocation up front
+    v.extend(0..1000u32);
+    v.clear(); // length 0, the buffer stays for reuse
+    println!("{} {}", v.len(), v.capacity()); // 0 1000
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s12a_layout_and_niches`
+
+**Quiz:** What happens?
+
+```rust
+#[repr(C, packed)]
+struct Header {
+    tag: u8,
+    len: u32,
+}
+
+fn main() {
+    let h = Header { tag: 1, len: 512 };
+    println!("{} {}", h.tag, h.len);
+}
+```
+
+▶ Must fail with E0793: [00-overview/snippets/s12b_quiz_packed_println.rs](00-overview/snippets/s12b_quiz_packed_println.rs)
+
+- **A.** Prints `1 512`
+- **B.** error[E0793]: reference to field of packed struct is unaligned
+- **C.** It compiles, but reading `h.len` is undefined behaviour
+
+<details>
+<summary>Answer</summary>
+
+**B.** error[E0793]: reference to field of packed struct is unaligned
+
+Right. `println!` borrows its arguments, and a `&u32` to a field at offset 1 would be misaligned, which is undefined behaviour even if never read. The compiler rejects it. Copy the field first (`let len = h.len;`) or write `{ h.len }`. `h.tag` is fine, because a `u8` is always aligned.
+
+</details>
+
+### Exercise
+
+`enum Command { Quit, Move { x: i32, y: i32 }, Upload([u8; 4096]) }` is 4100 bytes because of one rare variant, so a queue of moves wastes 4 KiB per entry. Make it at most 16 bytes without removing the variant.
+
+<details>
+<summary>Show solution</summary>
+
+```rust
+#[allow(dead_code)]
+enum Command {
+    Quit,
+    Move { x: i32, y: i32 },
+    Upload(Box<[u8; 4096]>), // was [u8; 4096]: every Command took 4100 bytes
+}
+
+fn main() {
+    assert!(size_of::<Command>() <= 16);
+    let queue = vec![Command::Move { x: 1, y: 2 }, Command::Upload(Box::new([0; 4096])), Command::Quit];
+    println!("{} bytes per command, {} commands", size_of::<Command>(), queue.len());
+}
+```
+
+▶ Run: `cargo run -p advanced-00-overview --example s12c_exercise_boxed_variant`
+
+Boxing the payload moves it to the heap, so only `Upload` pays for it. Clippy's `large_enum_variant` lint points out enums like the original.
+
+</details>
+
 ---
 
 ## Suggested order
 
-The deep dives build on each other in the order above: lifetimes feed into traits and trait objects, closures lead into smart pointers, and Send and Sync from the concurrency page explain the errors tokio::spawn gives on the async page. Each deep dive ends with a link to the next.
+The deep dives build on each other in the order above: lifetimes feed into traits and trait objects, closures lead into smart pointers, and Send and Sync from the concurrency page explain the errors tokio::spawn gives on the async page. The last three pages are about building for real: Cargo features and build scripts set up the `std` feature that the no_std page relies on, and the performance page measures the layout and allocation costs behind everything before it. Each deep dive ends with a link to the next.
 
 [Back to Rust Basics](../01-basics/README.md)
 

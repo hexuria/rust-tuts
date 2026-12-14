@@ -1,4 +1,4 @@
-*Rust Design Patterns · Deep dive 3 of 10*
+*Rust Design Patterns · Deep dive 3 of 13*
 
 # Typestate
 

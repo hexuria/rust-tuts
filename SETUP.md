@@ -24,7 +24,7 @@ cd rust-tuts
 # Installs the toolchain from rust-toolchain.toml: Rust 1.97.0 with rustfmt and clippy
 rustup toolchain install
 rustc --version     # rustc 1.97.0
-cargo xtask list    # prints the 30 lesson packages
+cargo xtask list    # prints the 40 lesson packages
 ```
 
 For an agent platform with a "machine setup" or "repo setup" step, put the commands of sections 1 and 2 there, and add `cargo fetch` so dependencies are cached before the session starts.
@@ -78,10 +78,13 @@ The checker proves that the code does what its headers say. These checks need ju
 4. **Facts that depend on versions.** Claims like "stable since 1.xx", crate versions (tokio 1.54, syn 2 while syn 3 exists) and lint defaults should match the pinned toolchain and current crate releases.
 5. **Things the checker cannot see.**
    - Snippets with a bare `// expect-error` only prove that compilation fails, not which error.
-   - `compile_fail` doctests (macros, typestate, extension, newtype lessons) prove failure, but stable rustdoc does not check their error codes.
+   - `compile_fail` doctests (macros, typestate, extension, newtype, modules and testing lessons) prove failure, but stable rustdoc does not check their error codes.
    - Errors from lints that only run in a full build (`unconditional_panic`, `arithmetic_overflow`) are checked by a test in `course/01-basics/02-types/tests/`, not by snippets.
    - Examples marked `no-run` (deliberate deadlocks and hangs) are only built.
    - Timing numbers in prose (concurrency, async, command lessons) vary by machine.
+   - Implementation details of Rust 1.97 on 64-bit x86_64 are pinned in some expected output: Vec growth steps and type sizes (collections and performance lessons, opaque error sizes in the error handling patterns lesson). A new toolchain may change them; the text says they are not guaranteed.
+   - Checked by hand, not by the checker: the bare-metal `#![no_std]` binary in the no_std lesson (built on Linux; `cargo build --target thumbv7em-none-eabihf` was not run), the `unexpected_cfgs` warning text in the Cargo features lesson (plain rustc does not run check-cfg), the bounds-check claims in the performance lesson (from `rustc -O --emit asm`), the `cargo test` filter behaviour described in the testing lesson, E0761 and the Cargo facts (profile defaults, Cargo.lock guidance, resolver 3) in the modules lesson, and the thiserror, anyhow, petgraph, slotmap, typed-arena and bumpalo facts quoted from their docs (those crates are not dependencies).
+   - `examples/s04_exclusive_features.rs` in the Cargo features lesson calls `compile_error!` on purpose when both TLS features are on, so building that package's examples with `--all-features` fails by design. None of the commands in section 3 build examples with `--all-features`.
    - Undefined-behaviour demos in the unsafe lesson are not run under Miri. To try: `rustup +nightly component add miri` and `cargo +nightly miri run -p advanced-09-unsafe-ffi --example <name>`.
 
 ## 5. Prompt for an agent (Devin or similar)

@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 9 of 9*
+*Advanced Rust · Deep dive 9 of 12*
 
 # Unsafe Rust and FFI
 
@@ -1806,6 +1806,4 @@ Right. Creating the raw pointer, even to a `static mut`, is safe, and a `safe fn
 
 Further reading: [The Rustonomicon](https://doc.rust-lang.org/nomicon/) · [Behavior considered undefined](https://doc.rust-lang.org/reference/behavior-considered-undefined.html) · [Rust 2024 edition guide](https://doc.rust-lang.org/edition-guide/rust-2024/index.html) · [std::ptr](https://doc.rust-lang.org/std/ptr/index.html) · [MaybeUninit](https://doc.rust-lang.org/std/mem/union.MaybeUninit.html) · [std::ffi](https://doc.rust-lang.org/std/ffi/index.html) · [Miri](https://github.com/rust-lang/miri) · [bindgen guide](https://rust-lang.github.io/rust-bindgen/)
 
-[Back to the Advanced Rust overview](../README.md)
-
-[Review: the Rust Basics overview](../../01-basics/README.md)
+[Back to the Advanced Rust overview](../README.md) · [Next: Cargo features, cfg and build scripts](../10-cargo-features/README.md)

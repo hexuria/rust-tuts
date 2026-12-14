@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 5 of 9*
+*Advanced Rust · Deep dive 5 of 12*
 
 # Smart pointers and interior mutability
 

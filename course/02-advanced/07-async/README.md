@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 7 of 9*
+*Advanced Rust · Deep dive 7 of 12*
 
 # Async Rust, from poll to production
 

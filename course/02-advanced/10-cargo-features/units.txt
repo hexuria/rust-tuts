@@ -1,0 +1,4 @@
+# Unit table read by build.rs (section 7). One `name factor` pair per line.
+kib 1024
+mib 1048576
+gib 1073741824

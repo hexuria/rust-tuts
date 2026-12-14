@@ -1,4 +1,4 @@
-*Advanced Rust · Deep dive 3 of 9*
+*Advanced Rust · Deep dive 3 of 12*
 
 # Trait objects and dynamic dispatch
 
